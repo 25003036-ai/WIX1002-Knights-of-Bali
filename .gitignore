@@ -1,0 +1,19 @@
+# Secrets (NEVER commit real API key)
+config.txt
+.env
+.env.*
+
+# Java build outputs
+backend/out/
+*.class
+*.jar
+
+# C# / Visual Studio / Rider build outputs
+frontend/**/bin/
+frontend/**/obj/
+.vs/
+*.user
+
+# OS / IDE clutter
+.DS_Store
+Thumbs.db

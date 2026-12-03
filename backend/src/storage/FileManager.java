@@ -53,7 +53,7 @@ public class FileManager {
                     String[] parts = line.split("\\|", -1);
                     if (parts.length >= 5) {
                         User user = createUser(parts[0], parts[1], parts[2],
-                                Integer.parseInt(parts[4]));
+                                Integer.parseInt(parts[3]));
                         if (user != null) {
                             manager.addLoadedUser(user);
                         }

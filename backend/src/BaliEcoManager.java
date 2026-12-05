@@ -1,25 +1,14 @@
-package service;
-
 import exceptions.DuplicateJoinException;
 import exceptions.EventFullException;
 import exceptions.InvalidTrashInputException;
 import exceptions.MissingEvidenceException;
 import exceptions.UnauthorizedAccessException;
-import model.BaliSpot;
-import model.BinSpot;
-import model.CleanupEvent;
-import model.DirtySpot;
-import model.GovEmployee;
-import model.LocalVolunteer;
-import model.Organizer;
-import model.TouristVolunteer;
-import model.TrashLog;
-import model.User;
-import storage.FileManager;
 
-// Core business logic. Plain arrays + int counters only; linear search,
-// left-shift delete, Bubble Sort on a copied array for the leaderboard.
+// Core business logic (Member 2). Plain arrays + int counters only;
+// linear search, Bubble Sort on a copied array for the leaderboard.
 // Every mutating method saves to data/*.txt immediately via FileManager.
+// Uses Member 1's model classes (calculateBonusPoints, canCreateEvent,
+// canVerifyCleanup, markAsCleaned, getSpotType, toFileString).
 public class BaliEcoManager {
     private static final int MAX_USERS = 100;
     private static final int MAX_SPOTS = 100;
@@ -219,43 +208,27 @@ public class BaliEcoManager {
 
     // ---------- spots ----------
 
-    // Lines per schema, or "" when no spots exist.
+    // Lines per the spots.txt schema, or "" when no spots exist.
     public String getAllSpotsText() {
         if (spotCount == 0) {
             return "";
         }
         String result = "";
         for (int i = 0; i < spotCount; i++) {
-            BaliSpot spot = spots[i];
-            String line;
-            if (spot instanceof BinSpot) {
-                BinSpot bin = (BinSpot) spot;
-                line = "BIN|" + bin.getSpotId() + "|" + bin.getAreaName() + "|"
-                        + bin.getDescription() + "|" + bin.getBinCategories() + "|NONE";
-            } else {
-                DirtySpot dirty = (DirtySpot) spot;
-                String photo = dirty.getEvidencePhotoPath();
-                if (photo == null || photo.isEmpty()) {
-                    photo = "NONE";
-                }
-                line = "DIRTY|" + dirty.getSpotId() + "|" + dirty.getAreaName() + "|"
-                        + dirty.getDescription() + "|" + dirty.getReportedByUserId() + "|"
-                        + dirty.getStatus() + "|" + photo;
-            }
             if (i > 0) {
                 result += "\n";
             }
-            result += line;
+            result += spots[i].toFileString();
         }
         return result;
     }
 
     // Returns the new BinSpot, or throws UnauthorizedAccessException when the
-    // user is missing or not a GovEmployee.
+    // user is missing or cannot verify cleanups (GovEmployee only).
     public BinSpot addBinSpot(String userId, String area, String desc, String bins)
             throws UnauthorizedAccessException {
         User user = findUserById(userId);
-        if (!(user instanceof GovEmployee)) {
+        if (user == null || !user.canVerifyCleanup()) {
             throw new UnauthorizedAccessException("Only Gov Employees can add bin spots");
         }
         String safeArea = area == null ? "" : area.trim();
@@ -276,12 +249,12 @@ public class BaliEcoManager {
         if (safeArea.isEmpty() || safeDesc.isEmpty()) {
             return null;
         }
-        // reporter may be any registered user; unauthenticated reports are rejected
+        // reporter must be a registered user; anonymous reports are rejected
         if (findUserById(userId) == null) {
             return null;
         }
         DirtySpot spot = new DirtySpot(nextSpotId(), safeArea, safeDesc,
-                userId, DirtySpot.PENDING, "");
+                userId, "PENDING", "");
         spots[spotCount] = spot;
         spotCount++;
         fileManager.saveSpots(this);
@@ -293,14 +266,14 @@ public class BaliEcoManager {
     public String verifyDirtySpot(String userId, String spotId, String photoPath)
             throws MissingEvidenceException, UnauthorizedAccessException {
         User verifier = findUserById(userId);
-        if (!(verifier instanceof GovEmployee)) {
+        if (verifier == null || !verifier.canVerifyCleanup()) {
             throw new UnauthorizedAccessException("Only Gov Employees can verify cleanups");
         }
         DirtySpot spot = findDirtySpotById(spotId);
         if (spot == null) {
             return null;
         }
-        if (DirtySpot.CLEANED.equals(spot.getStatus())) {
+        if ("CLEANED".equals(spot.getStatus())) {
             throw new UnauthorizedAccessException("Spot already cleaned; no points awarded");
         }
         if (photoPath == null || photoPath.trim().isEmpty()) {
@@ -311,16 +284,15 @@ public class BaliEcoManager {
         if (!lower.endsWith(".jpg") && !lower.endsWith(".jpeg") && !lower.endsWith(".png")) {
             throw new MissingEvidenceException("Valid .jpg/.png photo path required");
         }
-        spot.setStatus(DirtySpot.CLEANED);
-        spot.setEvidencePhotoPath(trimmed);
-        // +15 REPORT_VERIFIED goes to the original reporter (LocalVolunteers only,
-        // getBonusPoints returns 0 for every other role).
+        spot.markAsCleaned(trimmed);
+        // +15 REPORT_VERIFIED goes to the original reporter (LocalVolunteers
+        // only; calculateBonusPoints returns 0 for every other role).
         User reporter = findUserById(spot.getReportedByUserId());
         if (reporter != null) {
-            reporter.addPoints(reporter.getBonusPoints("REPORT_VERIFIED"));
+            reporter.addPoints(reporter.calculateBonusPoints("REPORT_VERIFIED"));
         }
         // +30 VERIFY_CLEANUP for the Gov verifier.
-        verifier.addPoints(verifier.getBonusPoints("VERIFY_CLEANUP"));
+        verifier.addPoints(verifier.calculateBonusPoints("VERIFY_CLEANUP"));
         fileManager.saveSpots(this);
         fileManager.saveUsers(this);
         return "Spot marked CLEANED";
@@ -331,7 +303,8 @@ public class BaliEcoManager {
             return null;
         }
         for (int i = 0; i < spotCount; i++) {
-            if (spots[i] instanceof DirtySpot && spots[i].getSpotId().equals(spotId)) {
+            if ("DIRTY".equals(spots[i].getSpotType())
+                    && spots[i].getSpotId().equals(spotId)) {
                 return (DirtySpot) spots[i];
             }
         }
@@ -340,30 +313,27 @@ public class BaliEcoManager {
 
     // ---------- events ----------
 
-    // Lines: EventID|Title|Category|Date|MaxCap|Count|P1,P2, or "" when none exist.
+    // Lines: EventID|Title|Category|Date|MaxCap|Count|P1,P2, or "" when none.
     public String getEventsText() {
         if (eventCount == 0) {
             return "";
         }
         String result = "";
         for (int i = 0; i < eventCount; i++) {
-            CleanupEvent e = events[i];
             if (i > 0) {
                 result += "\n";
             }
-            result += e.getEventId() + "|" + e.getTitle() + "|" + e.getCategory() + "|"
-                    + e.getDate() + "|" + e.getMaxCap() + "|" + e.getParticipantCount()
-                    + "|" + e.getParticipantListText();
+            result += events[i].toFileString();
         }
         return result;
     }
 
     // Returns the new event, null for bad input, or throws
-    // UnauthorizedAccessException when the user is not an Organizer.
+    // UnauthorizedAccessException when the user cannot create events.
     public CleanupEvent createEvent(String userId, String title, String category,
             String date, int maxCap) throws UnauthorizedAccessException {
         User user = findUserById(userId);
-        if (!(user instanceof Organizer)) {
+        if (user == null || !user.canCreateEvent()) {
             throw new UnauthorizedAccessException("Only Organizers can create events");
         }
         String safeTitle = title == null ? "" : title.trim();
@@ -377,7 +347,7 @@ public class BaliEcoManager {
         events[eventCount] = event;
         eventCount++;
         // +50 HOST_EVENT, awarded only to Organizers.
-        user.addPoints(user.getBonusPoints("HOST_EVENT"));
+        user.addPoints(user.calculateBonusPoints("HOST_EVENT"));
         fileManager.saveEvents(this);
         fileManager.saveUsers(this);
         return event;
@@ -403,7 +373,7 @@ public class BaliEcoManager {
         }
         event.addParticipant(userId);
         // +20 JOIN_EVENT, awarded only to TouristVolunteers.
-        user.addPoints(user.getBonusPoints("JOIN_EVENT"));
+        user.addPoints(user.calculateBonusPoints("JOIN_EVENT"));
         fileManager.saveEvents(this);
         fileManager.saveUsers(this);
         return "Joined event!";
@@ -423,9 +393,9 @@ public class BaliEcoManager {
 
     // ---------- trash logs ----------
 
-    // Returns "points|Level X|Badge", or null when user/event is missing
+    // Returns "points|Level X|Badge", or null when the user is missing
     // (caller maps to ERROR|NotFound). Throws InvalidTrashInputException for
-    // weightKg <= 0.0 or > 500.0.
+    // weightKg <= 0.0 or > 500.0. Base points = (int)(weightKg * 10).
     public String logTrash(String userId, String eventId, String type, double weightKg)
             throws InvalidTrashInputException {
         if (weightKg <= 0.0 || weightKg > 500.0) {
@@ -456,8 +426,8 @@ public class BaliEcoManager {
             totalKg += logs[i].getWeightKg();
         }
         for (int i = 0; i < spotCount; i++) {
-            if (spots[i] instanceof DirtySpot
-                    && DirtySpot.CLEANED.equals(((DirtySpot) spots[i]).getStatus())) {
+            if ("DIRTY".equals(spots[i].getSpotType())
+                    && "CLEANED".equals(((DirtySpot) spots[i]).getStatus())) {
                 cleanedSpots++;
             }
         }

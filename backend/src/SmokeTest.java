@@ -14,14 +14,14 @@ public class SmokeTest {
         deleteFile("data/cleanup_report.txt");
 
         System.out.println("=== RUN 1: fresh state ===");
-        storage.FileManager fm = new storage.FileManager();
-        service.BaliEcoManager m = new service.BaliEcoManager(fm);
+        FileManager fm = new FileManager();
+        BaliEcoManager m = new BaliEcoManager(fm);
 
         // 1. registration for all four roles
-        model.User gov = m.registerUser("Wayan Gov", "GOV");
-        model.User org = m.registerUser("Putu Organizer", "ORGANIZER");
-        model.User local = m.registerUser("Kadek Local", "LOCAL");
-        model.User tourist = m.registerUser("Emma Tourist", "TOURIST");
+        User gov = m.registerUser("Wayan Gov", "GOV");
+        User org = m.registerUser("Putu Organizer", "ORGANIZER");
+        User local = m.registerUser("Kadek Local", "LOCAL");
+        User tourist = m.registerUser("Emma Tourist", "TOURIST");
         check("register GOV -> U001", gov != null && "U001".equals(gov.getUserId()));
         check("register ORGANIZER -> U002", org != null && "U002".equals(org.getUserId()));
         check("register LOCAL -> U003", local != null && "U003".equals(local.getUserId()));
@@ -34,7 +34,7 @@ public class SmokeTest {
         catch (exceptions.UnauthorizedAccessException e) { threw = true; }
         check("addBinSpot by LOCAL throws Unauthorized", threw);
 
-        model.BinSpot bin = m.addBinSpot("U001", "Kuta Beach", "Near lifeguard post", "Organic|Plastic|Paper");
+        BinSpot bin = m.addBinSpot("U001", "Kuta Beach", "Near lifeguard post", "Organic|Plastic|Paper");
         check("addBinSpot by GOV -> S001", bin != null && "S001".equals(bin.getSpotId()));
 
         threw = false;
@@ -42,7 +42,7 @@ public class SmokeTest {
         catch (exceptions.UnauthorizedAccessException e) { threw = true; }
         check("createEvent by LOCAL throws Unauthorized", threw);
 
-        model.CleanupEvent event = m.createEvent("U002", "Kuta Beach Cleanup", "Beach", "2026-12-05", 2);
+        CleanupEvent event = m.createEvent("U002", "Kuta Beach Cleanup", "Beach", "2026-12-05", 2);
         check("createEvent by ORGANIZER -> E001", event != null && "E001".equals(event.getEventId()));
         check("HOST_EVENT +50 to organizer", org.getPoints() == 50);
 
@@ -75,7 +75,7 @@ public class SmokeTest {
 
         // 5. dirty spot report + verify
         check("reportDirtySpot blank area -> null", m.reportDirtySpot("U003", "", "desc") == null);
-        model.DirtySpot dirty = m.reportDirtySpot("U003", "Seminyak", "Plastic waste near rocks");
+        DirtySpot dirty = m.reportDirtySpot("U003", "Seminyak", "Plastic waste near rocks");
         check("reportDirtySpot -> S002 PENDING", dirty != null && "S002".equals(dirty.getSpotId())
                 && "PENDING".equals(dirty.getStatus()));
 
@@ -103,7 +103,7 @@ public class SmokeTest {
         check("re-verify CLEANED spot rejected (no point farming)", threw);
 
         // 6. ID generation must not collide after reload
-        model.User extra = m.registerUser("Late Joiner", "TOURIST");
+        User extra = m.registerUser("Late Joiner", "TOURIST");
         check("next id after all inserts -> U005", extra != null && "U005".equals(extra.getUserId()));
 
         // 7. leaderboard + summary
@@ -116,20 +116,20 @@ public class SmokeTest {
         check("summary cleaned spots = 1", report.contains("Cleaned spots: 1"));
 
         System.out.println("=== RUN 2: restart (reload from data/) ===");
-        storage.FileManager fm2 = new storage.FileManager();
-        service.BaliEcoManager m2 = new service.BaliEcoManager(fm2);
-        model.User reloadedLocal = m2.findUserById("U003");
-        model.User reloadedGov = m2.findUserById("U001");
-        model.CleanupEvent reloadedEvent = null;
+        FileManager fm2 = new FileManager();
+        BaliEcoManager m2 = new BaliEcoManager(fm2);
+        User reloadedLocal = m2.findUserById("U003");
+        User reloadedGov = m2.findUserById("U001");
+        CleanupEvent reloadedEvent = null;
         for (int i = 0; i < m2.getEventCount(); i++) {
             if ("E001".equals(m2.getEventAt(i).getEventId())) {
                 reloadedEvent = m2.getEventAt(i);
             }
         }
-        model.DirtySpot reloadedDirty = null;
+        DirtySpot reloadedDirty = null;
         for (int i = 0; i < m2.getSpotCount(); i++) {
-            if (m2.getSpotAt(i) instanceof model.DirtySpot) {
-                reloadedDirty = (model.DirtySpot) m2.getSpotAt(i);
+            if (m2.getSpotAt(i) instanceof DirtySpot) {
+                reloadedDirty = (DirtySpot) m2.getSpotAt(i);
             }
         }
         check("reload: 5 users", m2.getUserCount() == 5);
@@ -144,7 +144,7 @@ public class SmokeTest {
         check("reload: 1 trash log", m2.getLogCount() == 1);
 
         // ID continuation across restart (highest existing = U005 -> U006)
-        model.User afterRestart = m2.registerUser("Post Restart", "LOCAL");
+        User afterRestart = m2.registerUser("Post Restart", "LOCAL");
         check("ID continues after restart -> U006",
                 afterRestart != null && "U006".equals(afterRestart.getUserId()));
 

@@ -148,6 +148,39 @@ public class SmokeTest {
         check("ID continues after restart -> U006",
                 afterRestart != null && "U006".equals(afterRestart.getUserId()));
 
+        // 8. capacity boundaries: full arrays must fail cleanly, and a
+        // rejected 201st trash log must NOT award points (phantom-points
+        // regression test).
+        System.out.println("=== RUN 3: capacity boundaries ===");
+        while (m2.getUserCount() < 100) {
+            m2.registerUser("Filler " + m2.getUserCount(), "LOCAL");
+        }
+        check("100 users loaded", m2.getUserCount() == 100);
+        threw = false;
+        try { m2.registerUser("One Too Many", "LOCAL"); }
+        catch (IllegalStateException e) { threw = true; }
+        check("101st register throws clean IllegalStateException", threw);
+        check("user count stays 100 after rejected register", m2.getUserCount() == 100);
+
+        // fill the trash logs to 200, then confirm the 201st fails cleanly
+        // and U006's points are unchanged by the rejected log
+        User capUser = m2.findUserById("U006");
+        while (m2.getLogCount() < 200) {
+            try {
+                m2.logTrash("U006", "NONE", "Filler", 1.0);
+            } catch (exceptions.InvalidTrashInputException e) {
+                break;
+            }
+        }
+        check("200 trash logs loaded", m2.getLogCount() == 200);
+        int pointsBeforeOverflow = capUser.getPoints();
+        threw = false;
+        try { m2.logTrash("U006", "NONE", "Plastic", 2.0); }
+        catch (IllegalStateException e) { threw = true; }
+        check("201st logTrash throws clean IllegalStateException", threw);
+        check("no phantom points from rejected 201st log",
+                capUser.getPoints() == pointsBeforeOverflow);
+
         // clean up test data so the real demo starts fresh
         deleteFile("data/users.txt");
         deleteFile("data/spots.txt");

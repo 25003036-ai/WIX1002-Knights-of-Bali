@@ -1,20 +1,30 @@
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileReader;
-import java.io.FileWriter;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 
 // Pipe-delimited .txt persistence for data/, written by Member 2.
 // All parsing uses split("\\|", -1) so trailing empty fields (e.g. a
 // pending dirty spot with no photo, or an event with no participants)
 // never crash a reload. Uses Member 1's model toFileString() writers.
+// Saves are atomic (write to .tmp, then rename over the target) and are
+// verified with checkError(), so a failed save can never pass silently.
 public class FileManager {
     private static final String DATA_DIR = "data";
 
     public FileManager() {
         File dir = new File(DATA_DIR);
-        if (!dir.exists()) {
-            dir.mkdir();
+        if (!dir.exists() && !dir.mkdir()) {
+            System.err.println("WARNING: could not create " + DATA_DIR
+                    + "/ - saves will fail until it exists.");
         }
     }
 
@@ -135,7 +145,8 @@ public class FileManager {
             return;
         }
         try {
-            BufferedReader reader = new BufferedReader(new FileReader(f));
+            BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    new FileInputStream(f), StandardCharsets.UTF_8));
             String line = reader.readLine();
             while (line != null) {
                 line = line.trim();
@@ -200,16 +211,32 @@ public class FileManager {
         String toLine(BaliEcoManager manager, int index);
     }
 
+    // Atomic save: write to <file>.tmp, flush + checkError() to detect real
+    // write failures, then rename over the target. A crash mid-write can
+    // only leave the .tmp orphaned, never a truncated data file.
     private void saveLines(String fileName, SaveHandler handler, int count,
             BaliEcoManager manager) {
+        File target = new File(DATA_DIR, fileName);
+        File tmp = new File(DATA_DIR, fileName + ".tmp");
         PrintWriter writer = null;
         try {
-            writer = new PrintWriter(new FileWriter(new File(DATA_DIR, fileName)));
+            writer = new PrintWriter(new OutputStreamWriter(
+                    new FileOutputStream(tmp), StandardCharsets.UTF_8));
             for (int i = 0; i < count; i++) {
                 writer.println(handler.toLine(manager, i));
             }
+            writer.flush();
+            if (writer.checkError()) {
+                throw new IOException("write error (disk full or file locked?)");
+            }
+            writer.close();
+            writer = null;
+            // File.renameTo fails on Windows when the target exists, so the
+            // atomic swap uses Files.move with REPLACE_EXISTING instead.
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
         } catch (Exception e) {
-            System.err.println("Warning: failed saving " + fileName + " - " + e.getMessage());
+            System.err.println("WARNING: " + fileName + " may not have been saved - "
+                    + e.getMessage() + ". Your change is in memory only.");
         } finally {
             if (writer != null) {
                 writer.close();
@@ -221,8 +248,15 @@ public class FileManager {
     public void appendAiLog(String item, String reply) {
         PrintWriter writer = null;
         try {
-            writer = new PrintWriter(new FileWriter(new File(DATA_DIR, "ai_log.txt"), true));
+            Writer out = new OutputStreamWriter(
+                    new FileOutputStream(new File(DATA_DIR, "ai_log.txt"), true),
+                    StandardCharsets.UTF_8);
+            writer = new PrintWriter(out);
             writer.println(System.currentTimeMillis() + "|" + item + "|" + reply.replace("\n", " "));
+            writer.flush();
+            if (writer.checkError()) {
+                System.err.println("WARNING: ai_log.txt append failed (disk full or locked?).");
+            }
         } catch (Exception e) {
             System.err.println("Warning: failed appending ai_log.txt - " + e.getMessage());
         } finally {
@@ -233,12 +267,23 @@ public class FileManager {
     }
 
     public void writeSummaryReport(String reportText) {
+        File target = new File(DATA_DIR, "cleanup_report.txt");
+        File tmp = new File(DATA_DIR, "cleanup_report.txt.tmp");
         PrintWriter writer = null;
         try {
-            writer = new PrintWriter(new FileWriter(new File(DATA_DIR, "cleanup_report.txt")));
+            writer = new PrintWriter(new OutputStreamWriter(
+                    new FileOutputStream(tmp), StandardCharsets.UTF_8));
             writer.println(reportText);
+            writer.flush();
+            if (writer.checkError()) {
+                throw new IOException("write error (disk full or file locked?)");
+            }
+            writer.close();
+            writer = null;
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
         } catch (Exception e) {
-            System.err.println("Warning: failed writing cleanup_report.txt - " + e.getMessage());
+            System.err.println("WARNING: cleanup_report.txt may not have been saved - "
+                    + e.getMessage());
         } finally {
             if (writer != null) {
                 writer.close();

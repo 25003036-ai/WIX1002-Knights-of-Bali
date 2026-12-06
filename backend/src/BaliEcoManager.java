@@ -32,11 +32,17 @@ public class BaliEcoManager {
     }
 
     // ---------- load hooks used by FileManager during startup reload ----------
+    // Records beyond capacity are dropped WITH a warning: without it, the
+    // next save would silently rewrite the file without the dropped lines.
 
     public void addLoadedUser(User user) {
         if (userCount < MAX_USERS) {
             users[userCount] = user;
             userCount++;
+        } else {
+            System.err.println("WARNING: users.txt has more than " + MAX_USERS
+                    + " records; " + user.getUserId() + " was dropped and will be "
+                    + "erased from the file on the next save.");
         }
     }
 
@@ -44,6 +50,10 @@ public class BaliEcoManager {
         if (spotCount < MAX_SPOTS) {
             spots[spotCount] = spot;
             spotCount++;
+        } else {
+            System.err.println("WARNING: spots.txt has more than " + MAX_SPOTS
+                    + " records; " + spot.getSpotId() + " was dropped and will be "
+                    + "erased from the file on the next save.");
         }
     }
 
@@ -51,6 +61,10 @@ public class BaliEcoManager {
         if (eventCount < MAX_EVENTS) {
             events[eventCount] = event;
             eventCount++;
+        } else {
+            System.err.println("WARNING: events.txt has more than " + MAX_EVENTS
+                    + " records; " + event.getEventId() + " was dropped and will be "
+                    + "erased from the file on the next save.");
         }
     }
 
@@ -58,6 +72,10 @@ public class BaliEcoManager {
         if (logCount < MAX_LOGS) {
             logs[logCount] = log;
             logCount++;
+        } else {
+            System.err.println("WARNING: logs.txt has more than " + MAX_LOGS
+                    + " records; " + log.getLogId() + " was dropped and will be "
+                    + "erased from the file on the next save.");
         }
     }
 
@@ -168,6 +186,10 @@ public class BaliEcoManager {
         } else {
             return null;
         }
+        if (userCount >= MAX_USERS) {
+            throw new IllegalStateException("User storage is full ("
+                    + MAX_USERS + "); cannot register " + trimmedName);
+        }
         users[userCount] = user;
         userCount++;
         fileManager.saveUsers(this);
@@ -234,6 +256,10 @@ public class BaliEcoManager {
         String safeArea = area == null ? "" : area.trim();
         String safeDesc = desc == null ? "" : desc.trim();
         String safeBins = bins == null || bins.trim().isEmpty() ? "General" : bins.trim();
+        if (spotCount >= MAX_SPOTS) {
+            throw new IllegalStateException("Spot storage is full ("
+                    + MAX_SPOTS + "); cannot add bin spot " + safeArea);
+        }
         BinSpot spot = new BinSpot(nextSpotId(), safeArea, safeDesc, safeBins);
         spots[spotCount] = spot;
         spotCount++;
@@ -252,6 +278,10 @@ public class BaliEcoManager {
         // reporter must be a registered user; anonymous reports are rejected
         if (findUserById(userId) == null) {
             return null;
+        }
+        if (spotCount >= MAX_SPOTS) {
+            throw new IllegalStateException("Spot storage is full ("
+                    + MAX_SPOTS + "); cannot report dirty spot " + safeArea);
         }
         DirtySpot spot = new DirtySpot(nextSpotId(), safeArea, safeDesc,
                 userId, "PENDING", "");
@@ -342,6 +372,10 @@ public class BaliEcoManager {
         if (safeTitle.isEmpty() || safeCategory.isEmpty() || safeDate.isEmpty() || maxCap < 1) {
             return null;
         }
+        if (eventCount >= MAX_EVENTS) {
+            throw new IllegalStateException("Event storage is full ("
+                    + MAX_EVENTS + "); cannot create event " + safeTitle);
+        }
         CleanupEvent event = new CleanupEvent(nextEventId(), safeTitle, safeCategory,
                 safeDate, maxCap);
         events[eventCount] = event;
@@ -404,6 +438,12 @@ public class BaliEcoManager {
         User user = findUserById(userId);
         if (user == null) {
             return null;
+        }
+        // Capacity is checked BEFORE addPoints so a full log store can never
+        // award points for a record that was never saved.
+        if (logCount >= MAX_LOGS) {
+            throw new IllegalStateException("Trash log storage is full ("
+                    + MAX_LOGS + "); cannot log trash for " + userId);
         }
         String safeType = type == null || type.trim().isEmpty() ? "General" : type.trim();
         int points = (int) (weightKg * 10);

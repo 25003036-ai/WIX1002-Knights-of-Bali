@@ -1,0 +1,7 @@
+API_KEY=PASTE_YOUR_KEY_HERE
+# Setup for evaluators:
+# 1. Get a free Gemini API key at https://aistudio.google.com/apikey
+# 2. Copy this file to config.txt (same folder, project root) and paste the key above.
+# 3. Optional: change the model, e.g.  MODEL=gemini-4-hydrogen   (default: gemini-3.8-flash)
+# 4. Never commit config.txt - it is listed in .gitignore.
+# Without a valid key the app still runs and the AI Sorter shows offline advice.

@@ -12,7 +12,8 @@ import exceptions.AIServiceException;
 
 // ==================== AIHelper.java ====================
 // Written by Member 3 (AI, HTTP Bridge, CLI).
-// The ONLY class that talks to the AI (Google Gemini API).
+// The ONLY class that talks to the AI: ILMU, Malaysia's own large language
+// model by YTL AI Labs (OpenAI-style chat completions API).
 //   1. Reads API_KEY (and optional MODEL) from config.txt  -> never hardcoded
 //   2. Builds the JSON request with plain String concatenation
 //   3. Sends an HTTP POST with java.net.HttpURLConnection
@@ -24,9 +25,8 @@ import exceptions.AIServiceException;
 public class AIHelper {
 
     private static final String CONFIG_FILE = "config.txt";
-    private static final String DEFAULT_MODEL = "gemini-3.8-flash";
-    private static final String BASE_URL =
-            "https://generativelanguage.googleapis.com/v1beta/models/";
+    private static final String API_URL = "https://api.ilmu.ai/v1/chat/completions";
+    private static final String DEFAULT_MODEL = "ilmu-mini-v3.3";
     private static final int CONNECT_TIMEOUT_MS = 8000;   // 8 s to reach the server
     private static final int READ_TIMEOUT_MS = 30000;     // 30 s to receive the answer
 
@@ -64,15 +64,17 @@ public class AIHelper {
             model = DEFAULT_MODEL;
         }
 
-        // Step 2: build the JSON body by String concatenation
-        String requestJson = "{\"contents\":[{\"parts\":[{\"text\":\""
-                + escapeJson(buildPrompt(item)) + "\"}]}]}";
+        // Step 2: build the JSON body by String concatenation, e.g.
+        // {"model":"ilmu-mini-v3.3","messages":[{"role":"user","content":"..."}]}
+        String requestJson = "{\"model\":\"" + escapeJson(model) + "\","
+                + "\"messages\":[{\"role\":\"user\",\"content\":\""
+                + escapeJson(buildPrompt(item)) + "\"}]}";
 
         // Step 3: send it and read the raw JSON reply
-        String responseJson = sendPost(BASE_URL + model + ":generateContent",
-                apiKey, requestJson);
+        String responseJson = sendPost(apiKey, requestJson);
 
-        // Step 4: pull the answer text out of the JSON
+        // Step 4: pull the answer text out of the JSON, which looks like
+        // {"choices":[{"message":{"role":"assistant","content":"1. ..."}}]}
         String reply;
         try {
             reply = extractReplyText(responseJson);
@@ -84,11 +86,8 @@ public class AIHelper {
         }
         reply = reply.trim();
 
-        // Step 5: log every reply that will be shown to the user.
-        // Locked so the GUI and the console never write the file at once.
-        synchronized (fileManager) {
-            fileManager.appendAiLog(item, reply);
-        }
+        // Step 5: log every reply that will be shown to the user
+        fileManager.appendAiLog(item, reply);
         return reply;
     }
 
@@ -139,17 +138,17 @@ public class AIHelper {
 
     // POSTs the JSON body and returns the response body as text.
     // The key goes in a request header, not the URL, so it never appears in logs.
-    private String sendPost(String urlText, String apiKey, String body)
+    private String sendPost(String apiKey, String body)
             throws AIServiceException {
         HttpURLConnection conn = null;
         try {
-            URL url = java.net.URI.create(urlText).toURL();
+            URL url = java.net.URI.create(API_URL).toURL();
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-            conn.setRequestProperty("x-goog-api-key", apiKey);
+            conn.setRequestProperty("Authorization", "Bearer " + apiKey);
             conn.setDoOutput(true);
 
             OutputStream out = conn.getOutputStream();
@@ -199,23 +198,29 @@ public class AIHelper {
 
     // ---------------- JSON with String methods only ----------------
 
-    // Gemini replies like:
-    //   {"candidates":[{"content":{"parts":[{"text":"1. Put it in ..."}],"role":"model"}, ...}]}
-    // We find "candidates", then the first "text" key after it, then read the
-    // quoted string value character by character, undoing JSON escapes.
+    // Finds "choices", then the first "content" key after it, then reads
+    // that key's quoted string value character by character, undoing JSON
+    // escapes like \n and \".
     private String extractReplyText(String json) throws AIServiceException {
-        int candidates = json.indexOf("\"candidates\"");
-        if (candidates < 0) {
-            throw new AIServiceException("Unexpected AI reply (no candidates)");
+        int start = json.indexOf("\"choices\"");
+        if (start < 0) {
+            throw new AIServiceException("Unexpected AI reply (no choices)");
         }
-        int key = json.indexOf("\"text\"", candidates);
-        if (key < 0) {
-            throw new AIServiceException("Unexpected AI reply (no text)");
+        int keyPos = json.indexOf("\"content\"", start);
+        if (keyPos < 0) {
+            throw new AIServiceException("Unexpected AI reply (no content)");
         }
-        int colon = json.indexOf(':', key + 6);
-        int openQuote = json.indexOf('"', colon + 1);
-        if (colon < 0 || openQuote < 0) {
-            throw new AIServiceException("Unexpected AI reply (bad text field)");
+        int colon = json.indexOf(':', keyPos + 9);
+        if (colon < 0) {
+            throw new AIServiceException("Unexpected AI reply (bad content)");
+        }
+        // Skip spaces after ':' - the value must start with a quote.
+        int openQuote = colon + 1;
+        while (openQuote < json.length() && json.charAt(openQuote) == ' ') {
+            openQuote++;
+        }
+        if (openQuote >= json.length() || json.charAt(openQuote) != '"') {
+            throw new AIServiceException("AI reply had no text (content is empty)");
         }
 
         String result = "";

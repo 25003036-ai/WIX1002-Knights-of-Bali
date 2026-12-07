@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knights of Bali</title>
+<style>
+  /* Phase 1 placeholder — replaced by the app shell in Phase 2.
+     Tokens mirror the WinForms Theme.cs so both clients share one identity:
+     Paper, Ink, Sea, Brass, Rust, Jade; Palatino carries the wordmark. */
+  :root {
+    --paper: #F6F8F4;
+    --ink: #16201D;
+    --sea: #0E3B36;
+    --brass: #B07E3A;
+    --muted: #64716B;
+    --rule: #E4E8E2;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "Segoe UI", system-ui, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .card {
+    width: min(430px, calc(100% - 32px));
+    text-align: center;
+    padding: 48px 28px 40px;
+  }
+  .wordmark {
+    font-family: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    font-size: 34px;
+    font-weight: 700;
+    color: var(--sea);
+    letter-spacing: 0.01em;
+  }
+  .wordmark small {
+    display: block;
+    font-size: 13px;
+    font-weight: 400;
+    font-style: italic;
+    color: var(--brass);
+    margin-top: 4px;
+    letter-spacing: 0.04em;
+  }
+  /* Poleng band — the temple cloth motif, one bold accent on a quiet page. */
+  .poleng {
+    display: grid;
+    grid-template-columns: repeat(12, 1fr);
+    height: 14px;
+    margin: 22px auto 30px;
+    max-width: 220px;
+  }
+  .poleng i { background: var(--sea); }
+  .poleng i:nth-child(3n) { background: var(--brass); }
+  .poleng i:nth-child(3n+1) { background: var(--rule); }
+  p { font-size: 15px; line-height: 1.6; color: var(--muted); max-width: 34ch; margin: 0 auto; }
+  p strong { color: var(--ink); font-weight: 600; }
+  .status {
+    margin-top: 26px;
+    font-size: 13px;
+    color: var(--brass);
+    border-top: 1px solid var(--rule);
+    padding-top: 18px;
+  }
+</style>
+</head>
+<body>
+  <main class="card">
+    <h1 class="wordmark">Knights of Bali<small>Bali&rsquo;s clean-up fellowship</small></h1>
+    <div class="poleng" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <p><strong>The web app is on its way.</strong> This page confirms the Java backend is serving
+       <em>frontend/web/</em> correctly. The map, events, eco, AI and profile tabs arrive in the
+       next build phase.</p>
+    <div class="status">Phase 1 of 8 &mdash; static serving verified</div>
+  </main>
+</body>
+</html>

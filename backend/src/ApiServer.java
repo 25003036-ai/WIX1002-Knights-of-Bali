@@ -3,6 +3,7 @@ import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
@@ -47,12 +48,17 @@ public class ApiServer {
     public void start() throws IOException {
         server = HttpServer.create(new InetSocketAddress("localhost", PORT), 0);
         server.createContext("/api/", new ApiHandler());
+        // The web frontend lives in frontend/web/ and is served at "/" so the
+        // whole app runs from one port: http://localhost:8080/  ("/api/" is
+        // more specific, so endpoints are unaffected).
+        server.createContext("/", new StaticServer("frontend/web"));
         // 4 worker threads: a slow /api/askAI call (up to ~38 s) must not
         // freeze the other GUI buttons. The plain arrays stay safe because
         // every non-AI request locks the manager (see ApiHandler.handle).
         server.setExecutor(Executors.newFixedThreadPool(4));
         server.start();
         System.out.println("[ApiServer] Running at http://localhost:" + PORT + "/api/");
+        System.out.println("[ApiServer] Web app served at http://localhost:" + PORT + "/");
     }
 
     public void stop() {
@@ -70,6 +76,17 @@ public class ApiServer {
         public void handle(HttpExchange exchange) throws IOException {
             String path = exchange.getRequestURI().getPath();
             String query = exchange.getRequestURI().getRawQuery();
+            // /api/photo can answer with raw image bytes, so it bypasses the
+            // text-only reply path below.
+            if (path.equals("/api/photo")) {
+                try {
+                    handlePhoto(exchange, query);
+                } catch (Exception e) {
+                    sendText(exchange, error("ServerError",
+                            e.getClass().getSimpleName() + ": " + e.getMessage()));
+                }
+                return;
+            }
             String response;
             try {
                 if (path.equals("/api/askAI")) {
@@ -77,6 +94,10 @@ public class ApiServer {
                     // arrays, so it runs WITHOUT locking the manager and
                     // other requests are served by the other worker threads.
                     response = askAI(query);
+                } else if (path.equals("/api/verifyPhoto")) {
+                    // Same reason: the vision call is slow, so the manager is
+                    // locked only for the two short lookups inside.
+                    response = verifyPhoto(query);
                 } else {
                     // ConsoleMenu runs on the main thread and uses the same
                     // manager, so both sides lock it before touching the arrays.
@@ -154,7 +175,7 @@ public class ApiServer {
         }
         try {
             BinSpot spot = manager.addBinSpot(id(query, "userId"), area, desc,
-                    param(query, "bins"));
+                    param(query, "bins"), coord(query, "lat"), coord(query, "lng"));
             return "OK|" + spot.getSpotId() + "|Bin spot added";
         } catch (UnauthorizedAccessException e) {
             return error("UnauthorizedAccessException", e.getMessage());
@@ -174,7 +195,19 @@ public class ApiServer {
         if (manager.findUserById(userId) == null) {
             return error("NotFound", "User not found");
         }
-        DirtySpot spot = manager.reportDirtySpot(userId, area, desc);
+        String photo = param(query, "photo");
+        // An explicit "clean" verdict from the vision model blocks the report
+        // here, not only in the GUI: the rule is the server's.
+        String verdict = manager.photoVerdict(photo);
+        if (verdict.startsWith("clean")) {
+            String detail = verdict.indexOf('|') >= 0
+                    ? verdict.substring(verdict.indexOf('|') + 1) : "";
+            return error("UnverifiedEvidenceException",
+                    "The AI saw no rubbish in this photo"
+                    + (detail.isEmpty() ? "" : ": " + detail));
+        }
+        DirtySpot spot = manager.reportDirtySpot(userId, area, desc,
+                photo, coord(query, "lat"), coord(query, "lng"));
         if (spot == null) {
             return error("InvalidInput", "Area and description required");
         }
@@ -212,7 +245,8 @@ public class ApiServer {
         try {
             CleanupEvent event = manager.createEvent(id(query, "userId"),
                     param(query, "title"), param(query, "category"),
-                    param(query, "date"), maxCap);
+                    param(query, "date"), maxCap,
+                    coord(query, "lat"), coord(query, "lng"));
             if (event == null) {
                 return error("InvalidInput", "Title, category and date are required");
             }
@@ -308,6 +342,116 @@ public class ApiServer {
         }
     }
 
+    // GET /api/verifyPhoto?userId=U001&name=S002_1732000123.jpg
+    // -> OK|rubbish|plastic bottles on the sand
+    //    OK|clean|empty footpath
+    //    OK|unsure|too dark
+    //    FALLBACK|<advice>   (AI offline - the report is still accepted)
+    // The verdict is remembered against the photo name so /api/reportDirty
+    // can enforce it.
+    private String verifyPhoto(String query) {
+        String userId = id(query, "userId");
+        String name = param(query, "name");
+        byte[] bytes;
+        synchronized (manager) {
+            if (manager.findUserById(userId) == null) {
+                return error("NotFound", "User not found");
+            }
+            bytes = manager.readSpotPhoto(name);
+        }
+        if (bytes == null) {
+            return error("NotFound", "No such photo");
+        }
+        try {
+            String verdict = aiHelper.checkPhoto(bytes, name);
+            synchronized (manager) {
+                manager.recordPhotoVerdict(name, verdict);
+            }
+            System.out.println("[ApiServer] /api/verifyPhoto " + name + " -> " + verdict);
+            return "OK|" + verdict;
+        } catch (AIServiceException e) {
+            System.out.println("[ApiServer] Photo check offline: " + e.getMessage());
+            return "FALLBACK|" + AIHelper.FALLBACK_MESSAGE;
+        }
+    }
+
+    // ======================= photo endpoints =======================
+
+    // GET  /api/photo?name=S002_1732000123.jpg  -> raw jpg/png bytes
+    // POST /api/photo?userId=U001               -> body is the image
+    private void handlePhoto(HttpExchange exchange, String query) throws IOException {
+        if ("POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            String userId = id(query, "userId");
+            if (manager.findUserById(userId) == null) {
+                sendText(exchange, error("NotFound", "User not found"));
+                return;
+            }
+            byte[] bytes = readBody(exchange);
+            if (bytes == null) {
+                sendText(exchange, error("InvalidInput", "Photo too large"));
+                return;
+            }
+            String name = manager.storeSpotPhoto(bytes, userId);
+            if (name == null) {
+                sendText(exchange, error("InvalidInput",
+                        "Unsupported photo format (jpg or png only)"));
+                return;
+            }
+            System.out.println("[ApiServer] /api/photo POST -> OK|" + name);
+            sendText(exchange, "OK|" + name);
+            return;
+        }
+
+        String name = param(query, "name");
+        byte[] bytes = manager.readSpotPhoto(name);
+        if (bytes == null) {
+            sendText(exchange, error("NotFound", "No such photo"));
+            return;
+        }
+        System.out.println("[ApiServer] /api/photo GET -> " + name
+                + " (" + bytes.length + " bytes)");
+        sendBytes(exchange, bytes, contentTypeFor(name));
+    }
+
+    private String contentTypeFor(String name) {
+        String lower = name == null ? "" : name.toLowerCase();
+        return lower.endsWith(".png") ? "image/png" : "image/jpeg";
+    }
+
+    // Reads the POST body into a plain byte[], refusing anything larger than
+    // the 5 MB photo limit. No java.util collections are used.
+    private byte[] readBody(HttpExchange exchange) throws IOException {
+        byte[] buffer = new byte[8192];
+        byte[] data = new byte[0];
+        int total = 0;
+        int read;
+        InputStream in = exchange.getRequestBody();
+        while ((read = in.read(buffer)) != -1) {
+            if (total + read > FileManager.MAX_PHOTO_BYTES) {
+                return null;
+            }
+            byte[] grown = new byte[total + read];
+            for (int i = 0; i < total; i++) {
+                grown[i] = data[i];
+            }
+            for (int i = 0; i < read; i++) {
+                grown[total + i] = buffer[i];
+            }
+            data = grown;
+            total += read;
+        }
+        return data;
+    }
+
+    private void sendBytes(HttpExchange exchange, byte[] bytes, String contentType)
+            throws IOException {
+        exchange.getResponseHeaders().set("Content-Type", contentType);
+        exchange.sendResponseHeaders(200, bytes.length);
+        OutputStream out = exchange.getResponseBody();
+        out.write(bytes);
+        out.close();
+    }
+
     // ======================= helper methods =======================
 
     // Finds one query parameter by name and URL-decodes it.
@@ -336,6 +480,24 @@ public class ApiServer {
     // GUI still matches - same behaviour as the console menu.
     private String id(String query, String name) {
         return param(query, name).toUpperCase();
+    }
+
+    // Latitude/longitude are optional: a missing or broken value becomes 0,0
+    // (unknown) so a bad GPS reading never fails a whole report.
+    private double coord(String query, String name) {
+        String text = param(query, name);
+        if (text.isEmpty()) {
+            return 0.0;
+        }
+        try {
+            double value = Double.parseDouble(text);
+            if (Double.isNaN(value) || Double.isInfinite(value)) {
+                return 0.0;
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
     }
 
     private boolean isValidRole(String role) {

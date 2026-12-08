@@ -27,6 +27,9 @@ public class AIHelper {
     private static final String CONFIG_FILE = "config.txt";
     private static final String API_URL = "https://api.ilmu.ai/v1/chat/completions";
     private static final String DEFAULT_MODEL = "ilmu-mini-v3.3";
+    // ilmu-mini-v3.3 accepts image input per ILMU's model comparison page, so
+    // the same cheap model can also judge a report photo.
+    private static final String VISION_MODEL = "ilmu-mini-v3.3";
     private static final int CONNECT_TIMEOUT_MS = 8000;   // 8 s to reach the server
     private static final int READ_TIMEOUT_MS = 30000;     // 30 s to receive the answer
 
@@ -89,6 +92,95 @@ public class AIHelper {
         // Step 5: log every reply that will be shown to the user
         fileManager.appendAiLog(item, reply);
         return reply;
+    }
+
+    // ==================== photo verification ====================
+    // A volunteer's camera picture is sent to the multimodal model before the
+    // spot is pinned. The answer is one line so it can be parsed without a
+    // JSON library:  RUBBISH|plastic bottles on the sand   CLEAN|empty path
+    // Returns "rubbish|...", "clean|..." or "unsure|...".
+    public String checkPhoto(byte[] imageBytes, String fileName)
+            throws AIServiceException {
+        if (imageBytes == null || imageBytes.length == 0) {
+            throw new AIServiceException("Empty photo");
+        }
+        String apiKey = readConfigValue("API_KEY");
+        if (apiKey == null || apiKey.isEmpty() || apiKey.equals("PASTE_YOUR_KEY_HERE")) {
+            throw new AIServiceException("No API_KEY in " + CONFIG_FILE);
+        }
+        // Vision needs a multimodal model; VISION_MODEL lets a team override it
+        // without touching the text-sorter MODEL setting.
+        String model = readConfigValue("VISION_MODEL");
+        if (model == null || model.isEmpty()) {
+            model = VISION_MODEL;
+        }
+        String mime = fileName != null && fileName.toLowerCase().endsWith(".png")
+                ? "image/png" : "image/jpeg";
+        String base64 = java.util.Base64.getEncoder().encodeToString(imageBytes);
+
+        // content is an array of parts: one text instruction, one image_url
+        // data URI. This is the OpenAI-compatible multimodal message format.
+        String requestJson = "{\"model\":\"" + escapeJson(model) + "\","
+                + "\"messages\":[{\"role\":\"user\",\"content\":["
+                + "{\"type\":\"text\",\"text\":\"" + escapeJson(photoPrompt()) + "\"},"
+                + "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:"
+                + mime + ";base64," + base64 + "\"}}]}],"
+                + "\"max_tokens\":200}";
+
+        String responseJson = sendPost(apiKey, requestJson);
+        String reply;
+        try {
+            reply = extractReplyText(responseJson);
+        } catch (RuntimeException e) {
+            throw new AIServiceException("Could not read AI reply", e);
+        }
+        if (reply == null || reply.trim().isEmpty()) {
+            throw new AIServiceException("AI reply did not contain any text");
+        }
+        reply = reply.trim();
+        fileManager.appendAiLog("photo:" + fileName, reply);
+        return normaliseVerdict(reply);
+    }
+
+    // Turns whatever the model wrote into "rubbish|detail" / "clean|detail" /
+    // "unsure|detail". Anything unrecognised is treated as unsure, never as a
+    // pass: the GUI accepts an unsure report but tells the user the AI could
+    // not confirm it.
+    private String normaliseVerdict(String reply) {
+        String upper = reply.toUpperCase();
+        String kind = "unsure";
+        if (upper.startsWith("RUBBISH")) {
+            kind = "rubbish";
+        } else if (upper.startsWith("CLEAN")) {
+            kind = "clean";
+        }
+        String detail = reply;
+        int bar = reply.indexOf('|');
+        if (bar >= 0) {
+            detail = reply.substring(bar + 1);
+        }
+        detail = detail.replace("|", "/").replace("\r", " ")
+                .replace("\n", " ").trim();
+        if (detail.length() > 120) {
+            detail = detail.substring(0, 120);
+        }
+        return kind + "|" + detail;
+    }
+
+    // Strict, short instruction: the model must answer one word + reason, and
+    // is told not to guess. UNSURE is a first-class answer, because a blurred
+    // night photo should not be treated as proof of rubbish.
+    private String photoPrompt() {
+        return "You verify reports for 'Knights of Bali', an app that maps rubbish "
+                + "so volunteers can clean it. Look at this photo taken in Bali. "
+                + "Does it clearly show litter or rubbish - plastic bottles, wrappers, "
+                + "cans, food waste, debris - lying on the ground or floating in water? "
+                + "Answer with exactly one line, no markdown, no extra words: "
+                + "RUBBISH|<at most 10 words naming what you see> or "
+                + "CLEAN|<at most 10 words saying what is there instead> or "
+                + "UNSURE|<at most 10 words why you cannot tell>. "
+                + "Do not guess: a dark, blurry or close-up photo of a person or a "
+                + "wall is UNSURE, not RUBBISH.";
     }
 
     // The instruction sent to the AI. Asking for plain text (no markdown)

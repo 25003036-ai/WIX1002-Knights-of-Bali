@@ -149,12 +149,15 @@ public class ConsoleMenu {
 
     private void login() {
         String id = readText("Enter User ID (e.g. U001): ").toUpperCase();
+        String password = readText("Password: ");
         User user;
         synchronized (manager) {
-            user = manager.findUserById(id);
+            user = manager.authenticate(id, password);
         }
         if (user == null) {
-            System.out.println("[!] User not found.");
+            // Same message for unknown ID and wrong password, matching
+            // /api/login: no probing which IDs exist.
+            System.out.println("[!] Invalid user ID or password.");
             return;
         }
         currentUser = user;
@@ -171,17 +174,20 @@ public class ConsoleMenu {
                 + "3. Event Organizer  4. Government Employee");
         int r = readInt("Choose role: ", 1, 4);
         String[] roles = {"LOCAL", "TOURIST", "ORGANIZER", "GOV"};
+        String password = readText("Choose a password (at least 6 characters): ");
         User user;
         synchronized (manager) {
-            user = manager.registerUser(name, roles[r - 1]);
+            user = manager.registerUser(name, roles[r - 1],
+                    password.isEmpty() ? null : password);
         }
         if (user == null) {
-            System.out.println("[!] Registration failed.");
+            System.out.println("[!] Registration failed. Password must be at least "
+                    + "6 characters.");
             return;
         }
         currentUser = user;
         System.out.println("Registered! Your User ID is " + user.getUserId()
-                + " - remember it for next login.");
+                + " - remember it and your password for next login.");
     }
 
     // ======================= shared actions =======================

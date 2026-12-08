@@ -1,6 +1,9 @@
-// TEMP SMOKE TEST (Member 2) - delete before final submission.
+// TEMP SMOKE TEST (Member 2/3) - delete before final submission.
 // Exercises the full pipeline: register users, create/join events,
-// log trash, report + verify dirty spots, restart persistence check.
+// log trash, report + verify dirty spots, restart persistence check,
+// and the public-auth hardening: passwords, session tokens, the
+// localhost userId= bypass contract, and the array-growth (session
+// eviction) case.
 public class SmokeTest {
     static int pass = 0;
     static int fail = 0;
@@ -17,16 +20,18 @@ public class SmokeTest {
         FileManager fm = new FileManager();
         BaliEcoManager m = new BaliEcoManager(fm);
 
-        // 1. registration for all four roles
-        User gov = m.registerUser("Wayan Gov", "GOV");
-        User org = m.registerUser("Putu Organizer", "ORGANIZER");
-        User local = m.registerUser("Kadek Local", "LOCAL");
-        User tourist = m.registerUser("Emma Tourist", "TOURIST");
+        // 1. registration for all four roles (with passwords, new flow)
+        User gov = m.registerUser("Wayan Gov", "GOV", "govpass123");
+        User org = m.registerUser("Putu Organizer", "ORGANIZER", "orgpass123");
+        User local = m.registerUser("Kadek Local", "LOCAL", "localpass1");
+        User tourist = m.registerUser("Emma Tourist", "TOURIST", "tourist123");
         check("register GOV -> U001", gov != null && "U001".equals(gov.getUserId()));
         check("register ORGANIZER -> U002", org != null && "U002".equals(org.getUserId()));
         check("register LOCAL -> U003", local != null && "U003".equals(local.getUserId()));
         check("register TOURIST -> U004", tourist != null && "U004".equals(tourist.getUserId()));
-        check("register bad role -> null", m.registerUser("X", "ALIEN") == null);
+        check("register bad role -> null", m.registerUser("X", "ALIEN", "password1") == null);
+        check("register short password (5 chars) -> null",
+                m.registerUser("Shorty", "LOCAL", "12345") == null);
 
         // 2. access control
         boolean threw = false;
@@ -181,6 +186,92 @@ public class SmokeTest {
         check("no phantom points from rejected 201st log",
                 capUser.getPoints() == pointsBeforeOverflow);
 
+        // 9. public-auth hardening: passwords, tokens, bypass contract,
+        //    legacy migration, and session-array growth (eviction). This
+        //    run uses a FRESH manager over a FRESH data/ so the earlier
+        //    capacity fills cannot interfere.
+        System.out.println("=== RUN 4: auth, sessions, tokens ===");
+        deleteFile("data/users.txt");
+        deleteFile("data/spots.txt");
+        deleteFile("data/events.txt");
+        deleteFile("data/logs.txt");
+        FileManager fm3 = new FileManager();
+        BaliEcoManager m3 = new BaliEcoManager(fm3);
+
+        // wrong password rejected, right password accepted
+        User authUser = m3.registerUser("Auth Tester", "LOCAL", "correctpw");
+        check("register with password -> user", authUser != null);
+        check("authenticate wrong password -> null",
+                m3.authenticate(authUser.getUserId(), "wrongpw1") == null);
+        check("authenticate right password -> user",
+                m3.authenticate(authUser.getUserId(), "correctpw") == authUser);
+        check("authenticate unknown ID -> null",
+                m3.authenticate("U999", "correctpw") == null);
+        check("authenticate null password -> null",
+                m3.authenticate(authUser.getUserId(), null) == null);
+
+        // password survives a restart (salt+hash persisted, never plain text)
+        FileManager fm4 = new FileManager();
+        BaliEcoManager m4 = new BaliEcoManager(fm4);
+        check("reload: password still enforced",
+                m4.authenticate(authUser.getUserId(), "correctpw") != null
+                && m4.authenticate(authUser.getUserId(), "wrongpw1") == null);
+        java.io.BufferedReader pw = new java.io.BufferedReader(
+                new java.io.FileReader("data/users.txt"));
+        boolean plainTextLeaked = false;
+        String pwLine;
+        while ((pwLine = pw.readLine()) != null) {
+            if (pwLine.indexOf("correctpw") >= 0) {
+                plainTextLeaked = true;
+            }
+        }
+        pw.close();
+        check("users.txt never contains the plain password", !plainTextLeaked);
+
+        // legacy account: no stored password -> first login stores it
+        User legacy = m4.registerUser("Legacy Login", "TOURIST");
+        check("legacy register (no password) -> hasPassword false",
+                legacy != null && !legacy.hasPassword());
+        check("legacy first login with short password -> null",
+                m4.authenticate(legacy.getUserId(), "12345") == null);
+        check("legacy first login with valid password -> sets it",
+                m4.authenticate(legacy.getUserId(), "legacy123") == legacy);
+        check("legacy second login needs the SAME password",
+                m4.authenticate(legacy.getUserId(), "legacy123") == legacy
+                && m4.authenticate(legacy.getUserId(), "other999") == null);
+
+        // tokens: create / resolve / invalidate / invalid / expiry semantics
+        String token = m4.createSession(legacy.getUserId());
+        check("createSession -> 32-hex token",
+                token != null && token.length() == 32 && token.matches("[0-9a-f]+"));
+        check("resolveSession valid token -> userId",
+                legacy.getUserId().equals(m4.resolveSession(token)));
+        check("resolveSession invalid token -> null",
+                m4.resolveSession("deadbeefdeadbeefdeadbeefdeadbeef") == null);
+        check("resolveSession blank token -> null", m4.resolveSession("") == null);
+        m4.invalidateSession(token);
+        check("after invalidateSession the token is dead",
+                m4.resolveSession(token) == null);
+        check("createSession for unknown user -> null", m4.createSession("U999") == null);
+        check("invalidateSession unknown token is a safe no-op (must not throw)",
+                invalidateQuietly(m4, "ffffffffffffffffffffffffffffffff"));
+
+        // array growth: fill the 500-session store, confirm eviction of
+        // the oldest keeps logins working (no grow-by-copy needed - the
+        // plan's "array-growth case": the store self-cleans).
+        for (int i = 0; i < 600; i++) {
+            m4.createSession(legacy.getUserId());
+        }
+        String lateToken = m4.createSession(legacy.getUserId());
+        check("601st login still works (oldest sessions evicted)",
+                lateToken != null && legacy.getUserId().equals(m4.resolveSession(lateToken)));
+
+        // restart kills sessions (memory-only, safe default)
+        FileManager fm5 = new FileManager();
+        BaliEcoManager m5 = new BaliEcoManager(fm5);
+        check("restart logs everyone out (token dead)",
+                m5.resolveSession(lateToken) == null);
+
         // clean up test data so the real demo starts fresh
         deleteFile("data/users.txt");
         deleteFile("data/spots.txt");
@@ -210,5 +301,12 @@ public class SmokeTest {
         if (f.exists()) {
             f.delete();
         }
+    }
+
+    // invalidateSession returns void; this wrapper just proves the call on
+    // an unknown token does not throw.
+    static boolean invalidateQuietly(BaliEcoManager manager, String token) {
+        manager.invalidateSession(token);
+        return true;
     }
 }

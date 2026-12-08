@@ -3,27 +3,70 @@
 // BaliSpot is the ABSTRACT parent class for every location on the map.
 // Its two concrete subclasses are BinSpot (a recycling bin) and
 // DirtySpot (a place that was reported as dirty).
+//
+// Every spot carries its own latitude/longitude so the map can show the
+// same pin to every user. 0,0 means "location unknown" (old data files
+// written before coordinates existed load as 0,0 and the GUI then falls
+// back to the area name).
 public abstract class BaliSpot {
     // Encapsulated fields shared by every spot.
     private String spotId;      // unique ID, e.g. "S001"
     private String areaName;    // e.g. "Kuta Beach"
     private String description; // free text about this place
+    private double latitude;    // -90..90  (Bali is about -8.7)
+    private double longitude;   // -180..180 (Bali is about 115.2)
 
     // Parameterised constructor with the "this" keyword (Ch.8).
-    public BaliSpot(String spotId, String areaName, String description) {
+    // An invalid pair (e.g. 0,0 or 999) is normalised to 0,0 = unknown,
+    // so a bad GPS reading can never put a pin in the wrong ocean.
+    public BaliSpot(String spotId, String areaName, String description,
+                    double latitude, double longitude) {
         this.spotId = spotId;
         this.areaName = areaName;
         this.description = description;
+        if (isValidCoordinate(latitude, longitude)) {
+            this.latitude = latitude;
+            this.longitude = longitude;
+        } else {
+            this.latitude = 0.0;
+            this.longitude = 0.0;
+        }
     }
 
     // ---- Getters for the private fields ----
     public String getSpotId() { return spotId; }
     public String getAreaName() { return areaName; }
     public String getDescription() { return description; }
+    public double getLatitude() { return latitude; }
+    public double getLongitude() { return longitude; }
+
+    // True when this spot has a real position (not the 0,0 "unknown" value).
+    public boolean hasLocation() {
+        return isValidCoordinate(latitude, longitude);
+    }
+
+    // A coordinate pair is usable only when both numbers are finite, inside
+    // the real-world range, and not the 0,0 placeholder.
+    public static boolean isValidCoordinate(double lat, double lng) {
+        if (Double.isNaN(lat) || Double.isNaN(lng)
+                || Double.isInfinite(lat) || Double.isInfinite(lng)) {
+            return false;
+        }
+        if (lat < -90.0 || lat > 90.0 || lng < -180.0 || lng > 180.0) {
+            return false;
+        }
+        return !(lat == 0.0 && lng == 0.0);
+    }
 
     // ---- Setters: only area name and description may change ----
     public void setAreaName(String areaName) { this.areaName = areaName; }
     public void setDescription(String description) { this.description = description; }
+
+    // Coordinates are written with 6 decimals and a forced '.' so a machine
+    // with comma decimal separators still writes a file everyone can read.
+    protected String coord(double value) {
+        return String.format(java.util.Locale.US, "%.6f", value);
+    }
 
     // Abstract methods: every subclass must state what kind of spot
     // it is, how to summarise its status on screen, and how to save

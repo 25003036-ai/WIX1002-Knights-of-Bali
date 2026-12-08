@@ -8,9 +8,10 @@ public class BinSpot extends BaliSpot {
 
     // Constructor forwards the shared data to super(...), then
     // keeps the bin-specific field in this subclass (Ch.9).
-    public BinSpot(String spotId, String areaName, String description, String binCategories) {
-        super(spotId, areaName, description);  // fills the parent's fields first
-        this.binCategories = binCategories;    // then the child's own field
+    public BinSpot(String spotId, String areaName, String description, String binCategories,
+                   double latitude, double longitude) {
+        super(spotId, areaName, description, latitude, longitude);
+        this.binCategories = binCategories;
     }
 
     // Getter for the bin categories.
@@ -26,11 +27,14 @@ public class BinSpot extends BaliSpot {
         return "Available Bins: " + binCategories;
     }
 
-    // One pipe-separated line for spots.txt. The trailing "|NONE"
-    // keeps the column layout identical to DirtySpot lines
-    // (a bin has no reportedByUserId), which makes file reading easier.
+    // One pipe-separated line for spots.txt:
+    //   BIN|SpotID|Area|Description|BinCategories|NONE|lat|lng   (8 fields)
+    // The coordinates are appended LAST so files written before they
+    // existed (6 fields) still load in FileManager.
     @Override
     public String toFileString() {
-        return "BIN|" + getSpotId() + "|" + getAreaName() + "|" + getDescription() + "|" + binCategories + "|NONE";
+        return "BIN|" + getSpotId() + "|" + getAreaName() + "|" + getDescription()
+                + "|" + binCategories + "|NONE"
+                + "|" + coord(getLatitude()) + "|" + coord(getLongitude());
     }
 }

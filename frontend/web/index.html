@@ -3,80 +3,483 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
 <title>Knights of Bali</title>
-<style>
-  /* Phase 1 placeholder — replaced by the app shell in Phase 2.
-     Tokens mirror the WinForms Theme.cs so both clients share one identity:
-     Paper, Ink, Sea, Brass, Rust, Jade; Palatino carries the wordmark. */
-  :root {
-    --paper: #F6F8F4;
-    --ink: #16201D;
-    --sea: #0E3B36;
-    --brass: #B07E3A;
-    --muted: #64716B;
-    --rule: #E4E8E2;
-  }
-  * { box-sizing: border-box; margin: 0; }
-  body {
-    background: var(--paper);
-    color: var(--ink);
-    font-family: "Segoe UI", system-ui, sans-serif;
-    min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .card {
-    width: min(430px, calc(100% - 32px));
-    text-align: center;
-    padding: 48px 28px 40px;
-  }
-  .wordmark {
-    font-family: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
-    font-size: 34px;
-    font-weight: 700;
-    color: var(--sea);
-    letter-spacing: 0.01em;
-  }
-  .wordmark small {
-    display: block;
-    font-size: 13px;
-    font-weight: 400;
-    font-style: italic;
-    color: var(--brass);
-    margin-top: 4px;
-    letter-spacing: 0.04em;
-  }
-  /* Poleng band — the temple cloth motif, one bold accent on a quiet page. */
-  .poleng {
-    display: grid;
-    grid-template-columns: repeat(12, 1fr);
-    height: 14px;
-    margin: 22px auto 30px;
-    max-width: 220px;
-  }
-  .poleng i { background: var(--sea); }
-  .poleng i:nth-child(3n) { background: var(--brass); }
-  .poleng i:nth-child(3n+1) { background: var(--rule); }
-  p { font-size: 15px; line-height: 1.6; color: var(--muted); max-width: 34ch; margin: 0 auto; }
-  p strong { color: var(--ink); font-weight: 600; }
-  .status {
-    margin-top: 26px;
-    font-size: 13px;
-    color: var(--brass);
-    border-top: 1px solid var(--rule);
-    padding-top: 18px;
-  }
-</style>
+<link rel="stylesheet" href="assets/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/map.css">
+<link rel="stylesheet" href="css/events.css">
+<link rel="stylesheet" href="css/eco.css">
 </head>
 <body>
-  <main class="card">
-    <h1 class="wordmark">Knights of Bali<small>Bali&rsquo;s clean-up fellowship</small></h1>
-    <div class="poleng" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-    <p><strong>The web app is on its way.</strong> This page confirms the Java backend is serving
-       <em>frontend/web/</em> correctly. The map, events, eco, AI and profile tabs arrive in the
-       next build phase.</p>
-    <div class="status">Phase 1 of 8 &mdash; static serving verified</div>
+
+<!-- The phone: on a desk the app sits centred, 430 px wide, like the C#
+     window. On a real phone the frame is the viewport itself. -->
+<div class="phone" id="phone">
+
+  <!-- ============ AUTH SCREENS ============ -->
+
+  <!-- Screen 1: the strait at dusk. The only photograph in the app. -->
+  <section class="screen auth" id="screen-welcome" hidden>
+    <div class="hero">
+      <img src="assets/hero.jpg" alt="Cliff-backed beach on the Bali strait at dusk" draggable="false">
+      <div class="hero-body">
+        <h1 class="wordmark">Knights of Bali</h1>
+        <p class="promise">The island&rsquo;s clean-up map,<br>kept by the people on it.</p>
+      </div>
+      <p class="hero-note">Photograph a dirty spot. Other volunteers see it on the map.
+        A government verifier closes it with proof.</p>
+    </div>
+    <div class="auth-actions">
+      <button class="btn primary" id="btn-tosignin" type="button">Sign in</button>
+      <a class="link" href="#" id="link-toregister">Create an account instead</a>
+      <p class="fineprint">We remember you on this device after the first sign-in.</p>
+      <p class="fineprint err" id="welcome-problem" hidden></p>
+    </div>
+  </section>
+
+  <!-- Screen 1b: sign in with the User ID Java issued. -->
+  <section class="screen auth" id="screen-signin" hidden>
+    <div class="page-head">
+      <a class="back" href="#welcome">&#8249; Welcome</a>
+      <h2>Sign in</h2>
+      <p>Use the ID you got at registration.</p>
+    </div>
+    <form class="auth-form" id="form-signin" novalidate>
+      <label class="field">
+        <span class="field-label">Your user ID</span>
+        <input class="input" id="signin-id" type="text" placeholder="e.g. U001"
+               maxlength="8" autocomplete="username" spellcheck="false">
+      </label>
+      <label class="field">
+        <span class="field-label">Your password</span>
+        <input class="input" id="signin-password" type="password"
+               placeholder="At least 6 characters" autocomplete="current-password">
+      </label>
+      <p class="fineprint">Signing in to a seeded demo account the first time sets
+        that password for it. New accounts choose one here at registration.</p>
+      <button class="btn primary" type="submit">Sign in</button>
+      <p class="form-error" id="signin-error" hidden></p>
+    </form>
+    <p class="alt"><a class="link" href="#welcome">Back to welcome</a></p>
+  </section>
+
+  <!-- Screen 1c: create an account. Java issues the ID and owns the role rules. -->
+  <section class="screen auth" id="screen-register" hidden>
+    <div class="page-head">
+      <a class="back" href="#welcome">&#8249; Welcome</a>
+      <h2>Create account</h2>
+      <p>Join a cleanup, earn eco points.</p>
+    </div>
+    <form class="auth-form" id="form-register" novalidate>
+      <label class="field">
+        <span class="field-label">Your name</span>
+        <input class="input" id="register-name" type="text" maxlength="40"
+               placeholder="e.g. Kadek from Denpasar" autocomplete="name">
+      </label>
+      <label class="field">
+        <span class="field-label">I am a</span>
+        <select class="input" id="register-role">
+          <option value="LOCAL" selected>Local Volunteer</option>
+          <option value="TOURIST">Tourist Volunteer</option>
+          <option value="ORGANIZER">Event Organizer</option>
+          <option value="GOV">Government Employee</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Choose a password</span>
+        <input class="input" id="register-password" type="password"
+               placeholder="At least 6 characters" autocomplete="new-password">
+      </label>
+      <p class="fineprint">Local volunteers earn points for verified reports.
+        Organizers host cleanups. Government employees verify cleanups and add bins.</p>
+      <button class="btn primary" type="submit">Create account</button>
+      <p class="form-error" id="register-error" hidden></p>
+      <div class="notice ok" id="register-success" hidden>
+        <strong>Your User ID is <span id="register-newid"></span></strong>
+        <span>Write it down &mdash; with your password, it is the way back into
+        this account. This device will remember you.</span>
+      </div>
+    </form>
+    <p class="alt"><a class="link" href="#welcome">I already have an account</a></p>
+  </section>
+
+  <!-- Splash while the remembered user is checked against the backend. -->
+  <section class="screen splash" id="screen-splash" hidden>
+    <h1 class="wordmark">Knights of Bali</h1>
+    <p id="splash-sub">Welcome back &mdash; keeping Bali clean</p>
+    <div class="poleng" aria-hidden="true">
+      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+    </div>
+  </section>
+
+  <!-- ============ MAIN APP (5 tabs) ============ -->
+
+  <main class="screen app" id="screen-app" hidden>
+    <header class="app-head">
+      <h2 id="tab-title">Map</h2>
+      <span class="who" id="head-user"></span>
+    </header>
+
+    <div class="pages" id="pages">
+      <section class="page" id="page-map" tabindex="-1" aria-label="Map of clean-up spots">
+        <div id="map" role="region" aria-label="Map of Bali clean-up spots"></div>
+
+        <!-- The banner: the island's next cleanup, one brass idea. -->
+        <div class="map-banner map-float" id="map-banner" hidden>
+          <span class="banner-icon" aria-hidden="true">KoB</span>
+          <span class="banner-copy">
+            <strong id="banner-title">Next cleanup</strong>
+            <span id="banner-sub">Finding the next cleanup&hellip;</span>
+          </span>
+          <button class="banner-arrow" id="banner-go" type="button" aria-label="Show the next cleanup on the map">&#8250;</button>
+        </div>
+
+        <div class="map-top">
+          <p class="map-status" id="map-status" role="status" aria-live="polite">Loading spots&hellip;</p>
+          <p class="map-pending" id="map-pending" hidden></p>
+        </div>
+
+        <div class="map-tools">
+          <button class="map-tool" id="map-recentre" type="button" title="Whole island" aria-label="Whole island">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v5h5"/>
+            </svg>
+          </button>
+          <button class="map-tool" id="map-browse" type="button" title="Next spot" aria-label="Next spot">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>
+            </svg>
+          </button>
+          <button class="map-tool" id="map-pick" type="button" title="Pick centre" aria-label="Pick centre">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 21s-7-5.1-7-11a7 7 0 0 1 14 0c0 5.9-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/>
+            </svg>
+          </button>
+          <button class="map-tool" id="map-locate" type="button" title="Locate me" aria-label="Locate me">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+            </svg>
+          </button>
+          <!-- Phase 6: GOV only — add a bin spot at the map centre. -->
+          <button class="map-tool map-tool--gov" id="map-addbin" type="button" title="Add a bin here" aria-label="Add a bin here" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 7h16"/><path d="M6 7l1.2 12a2 2 0 0 0 2 1.8h5.6a2 2 0 0 0 2-1.8L18 7"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M10 11v5M14 11v5"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Phase 6: while picking a meeting point for a new event, the next
+             tap on the map is the place. -->
+        <p class="map-pick-note" id="map-pick-note" hidden role="status">Tap the map where the cleanup meets.</p>
+
+        <!-- The FAB: report a dirty spot here — it drops a draft pin at the
+             map centre; the sheet's "Report this dirty spot" opens the form. -->
+        <button class="map-fab" id="map-fab" type="button" title="Report a dirty spot here" aria-label="Report a dirty spot here">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 21s-7-5.1-7-11a7 7 0 0 1 14 0c0 5.9-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/>
+          </svg>
+        </button>
+
+        <p class="map-empty" id="map-empty" hidden>
+          <strong>No spots yet.</strong> Tap the map where a dirty spot is, or join a cleanup.
+        </p>
+
+        <section class="sheet" id="map-sheet" hidden aria-label="Spot details">
+          <button class="sheet-close" id="sheet-close" type="button" aria-label="Close spot details">&times;</button>
+          <h3 id="sheet-title">&mdash;</h3>
+          <p class="sheet-meta" id="sheet-meta"></p>
+          <img class="sheet-photo" id="sheet-photo" alt="" width="400" height="180" loading="lazy" decoding="async" hidden>
+          <p class="sheet-note" id="sheet-photo-note" hidden>Photo unavailable &mdash; it is not in the photo store any more.</p>
+          <p class="sheet-note" id="sheet-note" hidden></p>
+          <!-- Phase 5: shown only on the draft-pin sheet — the door into the
+               photo report flow (js/report.js). -->
+          <button class="btn primary" id="sheet-report" type="button" hidden>Report this dirty spot</button>
+          <!-- Phase 6: shown on a pending dirty spot's sheet for a GOV login
+               only — proof photo required (js/gov.js). -->
+          <button class="btn primary" id="sheet-clean" type="button" hidden>Mark cleaned</button>
+          <a class="link" id="sheet-dir" href="https://www.openstreetmap.org/" target="_blank" rel="noopener">Open in OpenStreetMap</a>
+        </section>
+
+        <!-- Phase 5: the report form — photo first, then area + description.
+             The first click uploads to /api/photo and shows the AI verdict
+             from /api/verifyPhoto; the second files the report through
+             /api/reportDirty, which is also where a "clean" verdict is
+             refused (js/report.js). -->
+        <section class="sheet report-sheet" id="report-sheet" hidden aria-label="Report a dirty spot">
+          <button class="sheet-close" id="report-close" type="button" aria-label="Close the report form">&times;</button>
+          <h3>Report a dirty spot</h3>
+          <p class="sheet-meta" id="report-where"></p>
+
+          <div class="photo-pick" id="photo-pick">
+            <input type="file" id="report-file" accept="image/jpeg,image/png">
+            <img class="photo-preview" id="photo-preview" alt="Photo of the litter" hidden>
+            <p class="photo-copy" id="photo-copy">
+              <strong>Add a photo of the litter.</strong><br>
+              The AI checks it before the report goes out &mdash; a photo that
+              shows no rubbish is refused.
+            </p>
+            <p class="photo-name" id="photo-name" hidden></p>
+          </div>
+
+          <label class="field sheet-field" for="report-area">
+            <span class="field-label">Area</span>
+            <input class="input" id="report-area" type="text" maxlength="60"
+                   placeholder="e.g. Kuta Beach" autocomplete="off">
+          </label>
+          <label class="field sheet-field" for="report-desc">
+            <span class="field-label">What you saw</span>
+            <textarea class="input" id="report-desc" maxlength="200"
+                      placeholder="e.g. plastic bottles near the lifeguard post"></textarea>
+          </label>
+
+          <div class="verdict" id="report-verdict" hidden aria-live="polite">
+            <span class="verdict-dot" aria-hidden="true"></span>
+            <strong class="verdict-word" id="verdict-word"></strong>
+            <span class="verdict-detail" id="verdict-detail"></span>
+          </div>
+
+          <p class="report-status" id="report-status" role="status" aria-live="polite" hidden></p>
+          <p class="form-error" id="report-error" hidden></p>
+
+          <button class="btn primary" id="report-send" type="button">Send report</button>
+        </section>
+
+        <!-- Phase 6: the government employee's two tools. Add Bin works on
+             the picked location; Mark Cleaned sits on a pending dirty spot's
+             sheet and needs a proof photo (js/gov.js). -->
+        <section class="sheet report-sheet" id="bin-sheet" hidden aria-label="Add a bin spot">
+          <button class="sheet-close" id="bin-close" type="button" aria-label="Close the bin form">&times;</button>
+          <h3>Add a bin</h3>
+          <p class="sheet-meta" id="bin-where"></p>
+          <label class="field sheet-field" for="bin-area">
+            <span class="field-label">Area</span>
+            <input class="input" id="bin-area" type="text" maxlength="60"
+                   placeholder="e.g. Kuta Beach" autocomplete="off">
+          </label>
+          <label class="field sheet-field" for="bin-desc">
+            <span class="field-label">Where the bins are</span>
+            <input class="input" id="bin-desc" type="text" maxlength="100"
+                   placeholder="e.g. beach entrance, near the flags">
+          </label>
+          <label class="field sheet-field" for="bin-bins">
+            <span class="field-label">Bin type</span>
+            <input class="input" id="bin-bins" type="text" maxlength="30" value="General">
+          </label>
+          <p class="form-error" id="gov-error" hidden></p>
+          <button class="btn primary" id="bin-send" type="button">Add bin</button>
+        </section>
+
+        <section class="sheet report-sheet" id="clean-sheet" hidden aria-label="Mark a spot cleaned">
+          <button class="sheet-close" id="clean-close" type="button" aria-label="Close the cleanup form">&times;</button>
+          <h3 id="clean-title">Mark cleaned</h3>
+          <p class="sheet-meta">This is the government record of the cleanup —
+            a proof photo is required.</p>
+          <div class="photo-pick" id="clean-photo-pick">
+            <input type="file" id="clean-file" accept="image/jpeg,image/png">
+            <img class="photo-preview" id="clean-preview" alt="Proof photo of the cleanup" hidden>
+            <p class="photo-copy" id="clean-copy">
+              <strong>Add a photo of the cleaned spot.</strong><br>
+              The spot only closes with evidence of the cleanup.
+            </p>
+            <p class="photo-name" id="clean-photo-name" hidden></p>
+          </div>
+          <p class="report-status" id="gov-status" role="status" aria-live="polite" hidden></p>
+          <p class="form-error" id="clean-error" hidden></p>
+          <button class="btn primary" id="clean-send" type="button">Upload photo and mark cleaned</button>
+        </section>
+      </section>
+
+      <section class="page" id="page-events" tabindex="-1" hidden>
+
+        <!-- Phase 6: the Events page. The one bold element is the seat count
+             in the display serif — the number that decides whether a person
+             can still get in. Everything else stays a quiet reading column. -->
+        <p class="page-error" id="events-error" hidden></p>
+        <div id="events-list" aria-live="polite"></div>
+        <div class="events-empty" id="events-empty" hidden>
+          <strong>No cleanups yet.</strong>
+          <span>An organizer can create the first one.</span>
+        </div>
+
+        <!-- The scale: an island's trash, weighed one bag at a time. -->
+        <section class="panel log-panel" aria-labelledby="log-heading">
+          <h3 id="log-heading">Log the trash you collected</h3>
+          <p class="panel-note">Every kilogram earns points — Java does the counting.</p>
+          <div class="log-grid">
+            <label class="field" for="log-event">
+              <span class="field-label">Cleanup</span>
+              <select class="input" id="log-event"></select>
+            </label>
+            <label class="field" for="log-type">
+              <span class="field-label">Type</span>
+              <select class="input" id="log-type">
+                <option value="Plastic" selected>Plastic</option>
+                <option value="Organic">Organic</option>
+                <option value="Paper">Paper</option>
+                <option value="Metal">Metal</option>
+                <option value="Glass">Glass</option>
+                <option value="General">General</option>
+              </select>
+            </label>
+            <label class="field" for="log-weight">
+              <span class="field-label">Weight (kg)</span>
+              <input class="input" id="log-weight" type="number" inputmode="decimal"
+                     min="0.1" max="500" step="0.1" placeholder="e.g. 4.5">
+            </label>
+            <button class="btn primary" id="log-send" type="button">Log collected trash</button>
+          </div>
+          <p class="form-error" id="log-error" hidden></p>
+          <!-- The gain: Java's arithmetic echoed, in the serif voice. -->
+          <div class="log-gain" id="log-gain" hidden aria-live="polite">
+            <strong id="log-gain-points"></strong>
+            <span id="log-gain-meta"></span>
+          </div>
+        </section>
+
+        <!-- Organizer only, in presentation: Java stays the authority. -->
+        <section class="panel org-panel" id="organizer-panel" hidden>
+          <h3>You are hosting</h3>
+          <div class="org-actions">
+            <button class="btn quiet" id="create-open" type="button">Create a cleanup</button>
+            <button class="btn quiet" id="impact-send" type="button">Generate impact report</button>
+          </div>
+          <div class="report-body" id="impact-body" hidden></div>
+        </section>
+
+        <!-- Phase 6: the create-event sheet (organizer). The place is picked
+             on the map — the sheet steps aside while the pin is chosen. -->
+        <section class="sheet create-sheet" id="create-sheet" hidden aria-label="Create a cleanup">
+          <button class="sheet-close" id="create-close" type="button" aria-label="Close the create form">&times;</button>
+          <h3>Create a cleanup</h3>
+          <p class="sheet-meta" id="create-where">No place picked — the event is placed by its title only.</p>
+          <button class="btn quiet" id="create-pick" type="button">Pick the meeting point on the map</button>
+          <label class="field sheet-field" for="create-title">
+            <span class="field-label">Title</span>
+            <input class="input" id="create-title" type="text" maxlength="60"
+                   placeholder="e.g. Sunrise Beach Sweep">
+          </label>
+          <label class="field sheet-field" for="create-date">
+            <span class="field-label">Day</span>
+            <input class="input" id="create-date" type="date">
+          </label>
+          <label class="field sheet-field" for="create-cap">
+            <span class="field-label">Volunteer places</span>
+            <input class="input" id="create-cap" type="number" min="1" max="500" step="1"
+                   placeholder="e.g. 20">
+          </label>
+          <p class="form-error" id="create-error" hidden></p>
+          <button class="btn primary" id="create-send" type="button">Create cleanup</button>
+        </section>
+      </section>
+
+      <!-- ============ Phase 7: Eco — the record card and the leaderboard.
+           Every number is Java's: points, level and badge from /api/login,
+           the bar fill is points % 100 (the remainder of Java's
+           (points / 100) + 1 level rule), the rows are /api/leaderboard
+           in the rank order Java sent. -->
+      <section class="page" id="page-eco" tabindex="-1" hidden>
+        <p class="page-error" id="eco-error" hidden></p>
+
+        <section class="eco-card" aria-labelledby="eco-heading">
+          <div class="who-row">
+            <h3 id="eco-heading">&mdash;</h3>
+            <span class="eco-role" id="eco-role">&mdash;</span>
+          </div>
+          <div class="eco-tally-row">
+            <strong class="eco-tally" id="eco-tally">0</strong>
+            <span class="unit">eco points</span>
+          </div>
+          <div class="eco-track"
+               role="progressbar" aria-label="Progress to the next level"
+               aria-valuemin="0" aria-valuemax="100">
+            <div class="eco-bar" id="eco-bar" style="width: 0%"></div>
+          </div>
+          <p class="eco-bar-note" id="eco-bar-note">&mdash;</p>
+          <dl class="eco-facts">
+            <div><dt>Level</dt><dd id="eco-level">&mdash;</dd></div>
+            <div><dt>Badge</dt><dd id="eco-badge">&mdash;</dd></div>
+          </dl>
+        </section>
+
+        <section class="board" aria-labelledby="board-heading">
+          <h3 class="board-heading" id="board-heading">The island&rsquo;s volunteers</h3>
+          <div id="eco-board"></div>
+          <div class="board-empty" id="board-empty" hidden>
+            <strong>No volunteers on the board yet.</strong>
+            <span>The first report puts a name here.</span>
+          </div>
+        </section>
+      </section>
+
+      <!-- ============ Phase 7: AI — one question, one answer. The reply is
+           Java's verbatim: OK|advice or FALLBACK|offline rule, labelled so
+           nobody mistakes the offline rule for a live verdict. -->
+      <section class="page" id="page-ai" tabindex="-1" hidden>
+        <section class="ai-panel" aria-labelledby="ai-heading">
+          <h3 id="ai-heading">What do I do with this?</h3>
+          <p class="ai-panel-note">Name the item in your hand; the AI says
+            which Bali bin it belongs in. The answer can take up to half a
+            minute.</p>
+          <label class="field" for="ai-item">
+            <span class="field-label">Waste item</span>
+            <input class="input" id="ai-item" type="text" maxlength="80"
+                   placeholder="e.g. oily banana leaf" autocomplete="off">
+          </label>
+          <button class="btn primary" id="ai-send" type="button">Ask the AI</button>
+          <p class="ai-wait" id="ai-wait" role="status" hidden>
+            Asking the AI&hellip; it can take up to half a minute.</p>
+          <div class="ai-answer" id="ai-answer" hidden aria-live="polite">
+            <span class="ai-answer-word" id="ai-answer-word">Sorting advice</span>
+            <p class="ai-answer-text" id="ai-answer-text"></p>
+          </div>
+          <p class="form-error" id="ai-error" hidden></p>
+        </section>
+      </section>
+
+      <!-- ============ Phase 7: Me — identity re-checked against /api/login
+           every time the tab opens (js/profile.js); Switch account and Log
+           out were bound in app.js. -->
+      <section class="page" id="page-me" tabindex="-1" hidden>
+        <p class="me-status" id="me-status" role="status" hidden></p>
+        <div class="card profile-card">
+          <p class="kicker">Signed in</p>
+          <h3 id="me-name">&mdash;</h3>
+          <dl class="facts">
+            <div><dt>User ID</dt><dd id="me-id">&mdash;</dd></div>
+            <div><dt>Role</dt><dd id="me-role">&mdash;</dd></div>
+            <div><dt>Points</dt><dd id="me-points">&mdash;</dd></div>
+            <div><dt>Level</dt><dd id="me-level">&mdash;</dd></div>
+            <div><dt>Badge</dt><dd id="me-badge">&mdash;</dd></div>
+          </dl>
+          <div class="profile-actions">
+            <button class="btn quiet" id="btn-switch" type="button">Switch account</button>
+            <button class="btn primary" id="btn-logout" type="button">Log out</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <nav class="navbar" id="navbar" aria-label="Main">
+      <a class="nav-item" href="#map" data-tab="map">Map</a>
+      <a class="nav-item" href="#events" data-tab="events">Events</a>
+      <a class="nav-item" href="#eco" data-tab="eco">Eco</a>
+      <a class="nav-item" href="#ai" data-tab="ai">AI</a>
+      <a class="nav-item" href="#me" data-tab="me">Me</a>
+    </nav>
   </main>
+
+</div>
+
+<script src="assets/leaflet/leaflet.js"></script>
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+<script src="js/map.js"></script>
+<script src="js/report.js"></script>
+<script src="js/gov.js"></script>
+<script src="js/events.js"></script>
+<script src="js/eco.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/profile.js"></script>
 </body>
 </html>

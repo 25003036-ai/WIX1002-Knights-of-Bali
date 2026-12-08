@@ -6,3 +6,11 @@ API_KEY=PASTE_YOUR_KEY_HERE
 # 3. Optional: choose another ILMU model, e.g.  MODEL=ilmu-v3.1   (default: ilmu-mini-v3.3)
 # 4. Never commit config.txt - it is listed in .gitignore.
 # Without a valid key the app still runs and the AI Sorter shows offline advice.
+
+# 5. Optional: let other devices reach the app (phones on the same Wi-Fi):
+#    SERVER_HOST=0.0.0.0
+#    Then any device on the network opens http://<this-pc-ip>:8080/ (find the
+#    IP with  ipconfig  on Windows). Without this line the app answers only
+#    on this machine. The app has no passwords and plain HTTP, so keep it to
+#    networks you trust.
+# SERVER_HOST=0.0.0.0

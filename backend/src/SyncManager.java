@@ -1,7 +1,6 @@
 import exceptions.SupabaseUnavailableException;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
-import java.util.List;
 
 // ==================== SyncManager.java ====================
 // The offline-first cloud sync layer. One instance per app; when

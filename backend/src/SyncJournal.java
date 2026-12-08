@@ -3,8 +3,6 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.PrintWriter;
-import java.util.ArrayList;
-import java.util.List;
 
 // ==================== SyncJournal.java ====================
 // The offline sync queue: one plain text file, one line per pending
@@ -17,10 +15,18 @@ import java.util.List;
 // restored on read (unescapePipe), so split("\\|", -1) always yields
 // exactly 4 fields. An empty jsonRow means "delete this row".
 //
-// Crash-safe by design: nothing is cached in memory - size()/next()
+// Crash-safe by design: nothing is cached in memory - size()/peek()
 // re-read the file, and consumption works by rewriting the file without
 // the first pending line (append-only writes, rewrite-on-consume).
+//
+// WIX1002 constraint: NO Collections Framework. Lines are held in a
+// plain String[] + count grown by doubling, exactly like the models use
+// fixed arrays + counters.
 public class SyncJournal {
+    // A journal can grow for hours offline; the doubling array starts
+    // small and expands as needed (growth is amortised O(1)).
+    private static final int START_CAPACITY = 16;
+
     private final File file;
 
     public SyncJournal(String path) {
@@ -39,6 +45,24 @@ public class SyncJournal {
             this.rowId = rowId;
             this.jsonRow = jsonRow;
             this.photoFile = photoFile;
+        }
+    }
+
+    // Plain array + count (no List): the in-memory snapshot of the file.
+    private static final class Lines {
+        String[] items = new String[START_CAPACITY];
+        int count = 0;
+
+        void add(String line) {
+            if (count == items.length) {
+                String[] bigger = new String[items.length * 2];
+                for (int i = 0; i < count; i++) {
+                    bigger[i] = items[i];
+                }
+                items = bigger;
+            }
+            items[count] = line;
+            count++;
         }
     }
 
@@ -64,16 +88,16 @@ public class SyncJournal {
 
     /** Number of pending entries (re-reads the file every call). */
     public synchronized int size() {
-        return readAll().size();
+        return readAll().count;
     }
 
     /** Oldest pending entry, or null when the journal is empty. */
     public synchronized JournalEntry peek() {
-        List<String> lines = readAll();
-        if (lines.isEmpty()) {
+        Lines lines = readAll();
+        if (lines.count == 0) {
             return null;
         }
-        return parse(lines.get(0));
+        return parse(lines.items[0]);
     }
 
     /**
@@ -82,23 +106,48 @@ public class SyncJournal {
      * removed.
      */
     public synchronized boolean removeFirst() {
-        List<String> lines = readAll();
-        if (lines.isEmpty()) {
+        Lines lines = readAll();
+        if (lines.count == 0) {
             return false;
         }
-        rewrite(lines.subList(1, lines.size()));
-        return true;
+        // rewrite without the first line: plain-array copy
+        PrintWriter writer = null;
+        try {
+            writer = new PrintWriter(new FileWriter(file, false));
+            for (int i = 1; i < lines.count; i++) {
+                writer.println(lines.items[i]);
+            }
+            return true;
+        } catch (Exception e) {
+            System.err.println("Warning: could not rewrite sync journal - "
+                    + e.getMessage());
+            return false;
+        } finally {
+            if (writer != null) {
+                writer.close();
+            }
+        }
     }
 
     /** Drops every pending entry (used by tests and full-reset flows). */
     public synchronized void clearAll() {
-        rewrite(new ArrayList<String>());
+        PrintWriter writer = null;
+        try {
+            writer = new PrintWriter(new FileWriter(file, false));
+        } catch (Exception e) {
+            System.err.println("Warning: could not clear sync journal - "
+                    + e.getMessage());
+        } finally {
+            if (writer != null) {
+                writer.close();
+            }
+        }
     }
 
     // ---------------- internals ----------------
 
-    private List<String> readAll() {
-        List<String> lines = new ArrayList<>();
+    private Lines readAll() {
+        Lines lines = new Lines();
         if (!file.exists()) {
             return lines;
         }
@@ -122,23 +171,6 @@ public class SyncJournal {
             }
         }
         return lines;
-    }
-
-    private void rewrite(List<String> lines) {
-        PrintWriter writer = null;
-        try {
-            writer = new PrintWriter(new FileWriter(file, false));
-            for (int i = 0; i < lines.size(); i++) {
-                writer.println(lines.get(i));
-            }
-        } catch (Exception e) {
-            System.err.println("Warning: could not rewrite sync journal - "
-                    + e.getMessage());
-        } finally {
-            if (writer != null) {
-                writer.close();
-            }
-        }
     }
 
     static JournalEntry parse(String line) {

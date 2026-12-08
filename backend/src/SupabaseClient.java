@@ -79,16 +79,16 @@ public class SupabaseClient {
         }
         String body = send("GET", path, null, null, null, null);
         Object parsed = Json.parse(body);
-        if (!(parsed instanceof java.util.List)) {
+        if (!(parsed instanceof Json.JsonArr)) {
             return new String[0][];
         }
-        java.util.List<?> rows = (java.util.List<?>) parsed;
+        Json.JsonArr rows = (Json.JsonArr) parsed;
         // PostgREST answers an array of row OBJECTS keyed by column name;
         // cells come back in the requested columnsCsv order.
         String[] columns = columnsCsv.split(",");
-        String[][] out = new String[rows.size()][];
-        for (int r = 0; r < rows.size(); r++) {
-            java.util.Map<?, ?> row = (java.util.Map<?, ?>) rows.get(r);
+        String[][] out = new String[rows.count][];
+        for (int r = 0; r < rows.count; r++) {
+            Json.JsonObj row = (Json.JsonObj) rows.values[r];
             out[r] = new String[columns.length];
             for (int c = 0; c < columns.length; c++) {
                 Object cell = row.get(columns[c].trim());
@@ -253,11 +253,70 @@ public class SupabaseClient {
 
     // ==================== minimal JSON parser ====================
     // Recursive descent over exactly the grammar Supabase returns.
-    // Values map to: String, Double, Boolean, NULL, or List<Object>.
+    // Values map to: String, Double, Boolean, NULL, JsonObj or JsonArr.
+    // WIX1002 constraint: NO Collections Framework — objects are parallel
+    // key/value arrays, arrays are plain Object[] + count.
     static final class Json {
         static final Object NULL = new Object() {
             @Override public String toString() { return "null"; }
         };
+
+        // A JSON object: parallel arrays of keys and values (insertion
+        // order kept, like the file-format columns).
+        static final class JsonObj {
+            String[] keys = new String[8];
+            Object[] values = new Object[8];
+            int count = 0;
+
+            void put(String key, Object value) {
+                for (int i = 0; i < count; i++) {
+                    if (keys[i].equals(key)) {     // last value wins (JSON rule)
+                        values[i] = value;
+                        return;
+                    }
+                }
+                if (count == keys.length) {
+                    String[] biggerKeys = new String[keys.length * 2];
+                    Object[] biggerValues = new Object[values.length * 2];
+                    for (int i = 0; i < count; i++) {
+                        biggerKeys[i] = keys[i];
+                        biggerValues[i] = values[i];
+                    }
+                    keys = biggerKeys;
+                    values = biggerValues;
+                }
+                keys[count] = key;
+                values[count] = value;
+                count++;
+            }
+
+            Object get(String key) {
+                for (int i = 0; i < count; i++) {
+                    if (keys[i].equals(key)) {
+                        return values[i];
+                    }
+                }
+                return null;
+            }
+        }
+
+        // A JSON array: plain value array + count.
+        static final class JsonArr {
+            Object[] values = new Object[8];
+            int count = 0;
+
+            void add(Object value) {
+                if (count == values.length) {
+                    Object[] bigger = new Object[values.length * 2];
+                    for (int i = 0; i < count; i++) {
+                        bigger[i] = values[i];
+                    }
+                    values = bigger;
+                }
+                values[count] = value;
+                count++;
+            }
+        }
 
         static Object parse(String text) {
             Parser p = new Parser(text);
@@ -308,11 +367,11 @@ public class SupabaseClient {
                 }
             }
 
-            java.util.Map<String, Object> parseObject() {
+            JsonObj parseObject() {
                 i++;                                  // '{'
-                java.util.Map<String, Object> map = new java.util.LinkedHashMap<>();
+                JsonObj obj = new JsonObj();
                 skipWhitespace();
-                if (peek() == '}') { i++; return map; }
+                if (peek() == '}') { i++; return obj; }
                 while (true) {
                     skipWhitespace();
                     String key = parseString();
@@ -321,26 +380,26 @@ public class SupabaseClient {
                         throw error("expected ':'");
                     }
                     i++;
-                    map.put(key, parseValue());
+                    obj.put(key, parseValue());
                     skipWhitespace();
                     char c = peek();
                     if (c == ',') { i++; continue; }
-                    if (c == '}') { i++; return map; }
+                    if (c == '}') { i++; return obj; }
                     throw error("expected ',' or '}'");
                 }
             }
 
-            java.util.List<Object> parseArray() {
+            JsonArr parseArray() {
                 i++;                                  // '['
-                java.util.List<Object> list = new java.util.ArrayList<>();
+                JsonArr arr = new JsonArr();
                 skipWhitespace();
-                if (peek() == ']') { i++; return list; }
+                if (peek() == ']') { i++; return arr; }
                 while (true) {
-                    list.add(parseValue());
+                    arr.add(parseValue());
                     skipWhitespace();
                     char c = peek();
                     if (c == ',') { i++; continue; }
-                    if (c == ']') { i++; return list; }
+                    if (c == ']') { i++; return arr; }
                     throw error("expected ',' or ']'");
                 }
             }

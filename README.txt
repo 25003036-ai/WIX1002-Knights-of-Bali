@@ -1,11 +1,15 @@
 ========================================================================
- KNIGHTS OF BALI - PHONE-STYLE C# APP (Member 4)
+ KNIGHTS OF BALI - C# DESKTOP APP GUIDE (Member 4)
  WIX1002 FOP Hackathon - Track 4: Environment & Sustainability
 ========================================================================
 
+(For the main project README, build steps for the Java backend, the web
+app, and the Supabase cloud sync setup, see README.md in this folder.
+This file documents the C# Windows Forms client specifically.)
+
 WHAT THIS IS
 ------------
-The C# Windows Forms front end (frontend/KnightsOfBaliUI/) now works like a
+The C# Windows Forms front end (frontend/KnightsOfBaliUI/) works like a
 phone app: a welcome screen, sign in or create an account, and - on later
 launches - straight back into the map because this PC remembers the user.
 

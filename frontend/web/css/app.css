@@ -463,3 +463,22 @@ a.link:hover { text-decoration: underline; }
   color: var(--sea);
   background: var(--selection);
 }
+
+/* ==================== cloud sync offline banner (js/sync.js) ==================== */
+
+#sync-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2000;              /* above the map chrome and sheets */
+  background: #b4530a;        /* warm warning amber, readable on any map */
+  color: #fff;
+  font: 700 13px var(--sans);
+  text-align: center;
+  padding: 7px 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+/* Hidden state uses the [hidden] attribute like every other panel. */
+#sync-banner[hidden] { display: none; }

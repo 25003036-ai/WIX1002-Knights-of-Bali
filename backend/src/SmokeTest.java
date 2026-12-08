@@ -353,6 +353,76 @@ public class SmokeTest {
         deleteFile("data/logs.txt");
         deleteFile("data/cleanup_report.txt");
 
+        // 10. Supabase config parsing: the sync layer must switch on only
+        //     with a full URL+key pair, and never throw on any config state.
+        System.out.println("=== RUN 5: supabase config ===");
+        writeFile("config.txt", "API_KEY=sk-test\n"
+                + "SUPABASE_URL=https://abcd1234.supabase.co\n"
+                + "SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\n");
+        SupabaseConfig cfgFull = SupabaseConfig.load();
+        check("full url+key -> enabled", cfgFull.enabled()
+                && "https://abcd1234.supabase.co".equals(cfgFull.url()));
+        writeFile("config.txt", "SUPABASE_URL=https://abcd1234.supabase.co\n");
+        SupabaseConfig cfgHalf = SupabaseConfig.load();
+        check("url only -> disabled", !cfgHalf.enabled());
+        deleteFile("config.txt");
+        SupabaseConfig cfgNone = SupabaseConfig.load();
+        check("no config.txt -> disabled, no throw", !cfgNone.enabled());
+
+        // 11. sync journal: pipe escaping round-trip, FIFO consumption, and
+        //     concurrent appends from 4 threads keep every line intact.
+        System.out.println("=== RUN 6: sync journal ===");
+        deleteFile("data/pending_sync.txt");
+        SyncJournal journal = new SyncJournal("data/pending_sync.txt");
+        journal.append("spots", "S001",
+                SupabaseClient.jsonObject(
+                        "spot_id", SupabaseClient.jsonString("S001"),
+                        "area", SupabaseClient.jsonString("Kuta|Beach")),
+                "");
+        journal.append("spots", "S002", "{}", "S002_123.jpg");
+        check("journal size 2 after two appends", journal.size() == 2);
+        SyncJournal.JournalEntry first = journal.peek();
+        check("FIFO: first entry is S001", "S001".equals(first.rowId)
+                && "spots".equals(first.table));
+        check("pipe inside jsonRow round-trips losslessly",
+                first.jsonRow.contains("Kuta|Beach"));
+        // consume FIFO order explicitly
+        journal.removeFirst();
+        SyncJournal.JournalEntry second = journal.peek();
+        check("FIFO: second entry is S002 with photo field",
+                "S002".equals(second.rowId) && "S002_123.jpg".equals(second.photoFile));
+        check("after removeFirst size 1", journal.size() == 1);
+        journal.clearAll();
+        check("clearAll empties the journal", journal.size() == 0);
+
+        // Review Focus #5: heartbeat can fire while ApiServer threads
+        // append; 200 concurrent appends must yield 200 intact lines.
+        final SyncJournal concurrent = new SyncJournal("data/pending_sync.txt");
+        Thread[] appenders = new Thread[4];
+        for (int t = 0; t < appenders.length; t++) {
+            final int tid = t;
+            appenders[t] = new Thread(new Runnable() {
+                public void run() {
+                    for (int k = 0; k < 50; k++) {
+                        concurrent.append("users", "U" + tid + "_" + k,
+                                "{\"points\":" + (tid * 50 + k) + "}", "");
+                    }
+                }
+            });
+        }
+        for (int t = 0; t < appenders.length; t++) { appenders[t].start(); }
+        for (int t = 0; t < appenders.length; t++) { appenders[t].join(); }
+        boolean allLinesIntact = concurrent.size() == 200;
+        for (int k = 0; k < 200 && allLinesIntact; k++) {
+            SyncJournal.JournalEntry e = concurrent.peek();
+            concurrent.removeFirst();
+            allLinesIntact = e != null && e.rowId.startsWith("U")
+                    && e.jsonRow.startsWith("{\"points\":");
+        }
+        check("200 concurrent appends keep every line intact (4 fields)",
+                allLinesIntact && concurrent.size() == 0);
+        deleteFile("data/pending_sync.txt");
+
         System.out.println();
         System.out.println("RESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) {

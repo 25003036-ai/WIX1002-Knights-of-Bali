@@ -297,6 +297,9 @@ KOB.api = (function () {
   return {
     OFFLINE: OFFLINE,
     onSessionExpired: onSessionExpired,
+    // Plain GET for endpoints with no session/endpoint wrapper (sync.js
+    // uses it for syncStatus and supabaseConfig).
+    raw: get,
     login: login,
     register: register,
     logout: logout,

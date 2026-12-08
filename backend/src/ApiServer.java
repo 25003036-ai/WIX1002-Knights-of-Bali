@@ -72,6 +72,14 @@ public class ApiServer {
         this.aiHelper = aiHelper;
     }
 
+    // Optional cloud sync layer: set by Main after SyncManager.attach();
+    // null keeps /api/syncStatus reporting DISABLED (purely file-based).
+    private SyncManager sync;
+
+    public void setSyncManager(SyncManager sync) {
+        this.sync = sync;
+    }
+
     // Opens port 8080 and starts listening. Returns immediately; the server
     // keeps running on its own background thread.
     public void start() throws IOException {
@@ -197,7 +205,35 @@ public class ApiServer {
         if (path.equals("/api/pendingCount")) return pendingCount();
         if (path.equals("/api/report"))       return report(query);
         if (path.equals("/api/logout"))       return logout(query);
+        if (path.equals("/api/syncStatus"))   return syncStatus();
+        if (path.equals("/api/supabaseConfig")) return supabaseConfig();
         return error("NotFound", "Unknown endpoint " + path);
+    }
+
+    // ======================= cloud sync status =======================
+
+    // GET /api/syncStatus -> OK|ONLINE | OK|OFFLINE|<pending> | OK|DISABLED
+    // Lets the web app show the offline banner and queue size.
+    private String syncStatus() {
+        if (sync == null) {
+            return "OK|DISABLED";
+        }
+        if (sync.isOnline()) {
+            return "OK|ONLINE";
+        }
+        return "OK|OFFLINE|" + sync.pendingCount();
+    }
+
+    // GET /api/supabaseConfig -> OK|url|anonKey, or ERROR|Disabled when the
+    // sync layer is off. The web frontend uses the pair to subscribe to
+    // Supabase realtime; the anon key is public by design (the data has no
+    // secrets and this app holds no service_role key anywhere).
+    private String supabaseConfig() {
+        SupabaseConfig config = SupabaseConfig.load();
+        if (!config.enabled()) {
+            return error("Disabled", "Supabase sync is not configured");
+        }
+        return "OK|" + config.url() + "|" + config.anonKey();
     }
 
     // ======================= auth resolution =======================

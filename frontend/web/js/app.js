@@ -399,6 +399,10 @@ KOB.start = function () {
   KOB.bindMain();
   KOB.api.onSessionExpired(KOB.sessionExpired);
 
+  // Cloud sync (optional): offline banner + realtime spot updates.
+  // No-ops entirely when Supabase is not configured server-side.
+  if (KOB.sync) { KOB.sync.start(); }
+
   var saved = KOB.store.load();
   if (saved === null) {
     KOB.showScreen("welcome");

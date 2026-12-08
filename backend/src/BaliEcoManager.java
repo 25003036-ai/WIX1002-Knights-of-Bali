@@ -36,9 +36,34 @@ public class BaliEcoManager {
 
     private FileManager fileManager;
 
+    // Cloud sync layer (null = disabled: purely file-based, the original
+    // behaviour). Set by SyncManager.attach before the server starts.
+    private SyncManager sync;
+
     public BaliEcoManager(FileManager fileManager) {
         this.fileManager = fileManager;
         this.fileManager.loadAll(this);
+    }
+
+    // Attach/detach the sync layer. recordChange calls on the write
+    // paths become no-ops while sync is null or DISABLED.
+    public void setSync(SyncManager sync) {
+        this.sync = sync;
+    }
+
+    void recordChange(String table, String rowId, String jsonRow, String photoFile) {
+        if (sync != null) {
+            sync.recordChange(table, rowId, jsonRow, photoFile);
+        }
+    }
+
+    // Cloud photo download used by readSpotPhoto when the local copy is
+    // missing (null when the sync layer is off or the object is absent).
+    byte[] downloadCloudPhoto(String fileName) {
+        if (sync == null) {
+            return null;
+        }
+        return sync.downloadPhoto(fileName);
     }
 
     // ---------- AI photo verdicts ----------
@@ -134,6 +159,262 @@ public class BaliEcoManager {
     public int getLogCount() { return logCount; }
     public TrashLog getLogAt(int index) { return logs[index]; }
 
+    // ---------- cloud sync merge (called by SyncManager.pullRemote) ----------
+    // Last-write-wins by updated_at, EXCEPT a CLEANED spot never goes back
+    // to PENDING. A local row newer than remote is pushed up (queued via
+    // recordChange); a remote row newer or missing locally is applied and
+    // the files rewritten by the caller (SyncManager).
+
+    public java.time.Instant userUpdatedAt(String userId) {
+        User u = findUserById(userId);
+        return u == null ? null : u.getUpdatedAt();
+    }
+
+    public java.time.Instant spotUpdatedAt(String spotId) {
+        BaliSpot s = findSpotById(spotId);
+        return s == null ? null : s.getUpdatedAt();
+    }
+
+    public java.time.Instant eventUpdatedAt(String eventId) {
+        CleanupEvent e = findEventById(eventId);
+        return e == null ? null : e.getUpdatedAt();
+    }
+
+    public java.time.Instant logUpdatedAt(String logId) {
+        for (int i = 0; i < logCount; i++) {
+            if (logs[i].getLogId().equals(logId)) {
+                return logs[i].getUpdatedAt();
+            }
+        }
+        return null;
+    }
+
+    // Applies a remote user row when it is newer than the local copy
+    // (or the user is unknown locally). A local-newer row is re-queued
+    // for the next push instead.
+    public void mergeRemoteUser(String userId, String role, String name, int points,
+            String passwordSalt, String passwordHash, java.time.Instant updatedAt) {
+        User local = findUserById(userId);
+        if (local != null && !local.getUpdatedAt().isBefore(updatedAt)) {
+            if (local.getUpdatedAt().isAfter(updatedAt)) {
+                queueRowForPush("users", userId, userRowJson(local));
+            }
+            return;                                  // local wins or equal
+        }
+        if (local == null) {
+            User created = buildUser(role, userId, name, points);
+            if (created == null) {
+                return;                              // unknown role code: skip
+            }
+            created.setPasswordCredentials(passwordSalt, passwordHash);
+            created.setUpdatedAt(updatedAt);
+            addLoadedUser(created);
+            return;
+        }
+        // remote is newer: update the existing row in place
+        local.setName(name);
+        local.setPoints(points);
+        local.setPasswordCredentials(passwordSalt, passwordHash);
+        local.setUpdatedAt(updatedAt);
+    }
+
+    // Same merge for spots (BIN and DIRTY in one method; unused columns
+    // arrive as "" for the other type). CLEANED is sticky: once either
+    // copy says CLEANED, the merged status stays CLEANED.
+    public void mergeRemoteSpot(String spotId, String type, String area, String desc,
+            String bins, String reporterId, String status, String photo,
+            double lat, double lng, java.time.Instant updatedAt) {
+        BaliSpot local = findSpotById(spotId);
+        // The stickiness check runs BEFORE the last-write-wins bail-out:
+        // even when the local copy is newer, a remote CLEANED verdict for
+        // a still-PENDING local spot is honoured (a cleaned beach stays
+        // cleaned, regardless of which copy is fresher).
+        if (local instanceof DirtySpot
+                && "CLEANED".equals(status)
+                && "PENDING".equals(((DirtySpot) local).getStatus())) {
+            ((DirtySpot) local).setStatus("CLEANED");
+        }
+        if (local != null && !local.getUpdatedAt().isBefore(updatedAt)) {
+            if (local.getUpdatedAt().isAfter(updatedAt)) {
+                queueRowForPush("spots", spotId, spotRowJson(local));
+            }
+            return;
+        }
+        String mergedStatus = status;
+        if (local instanceof DirtySpot) {
+            String localStatus = ((DirtySpot) local).getStatus();
+            if ("CLEANED".equals(localStatus) || "CLEANED".equals(status)) {
+                mergedStatus = "CLEANED";            // sticky: cleaned stays cleaned
+            }
+        }
+        if (local == null) {
+            BaliSpot created;
+            if ("BIN".equals(type)) {
+                created = new BinSpot(spotId, area, desc, bins, lat, lng);
+            } else if ("DIRTY".equals(type)) {
+                created = new DirtySpot(spotId, area, desc, reporterId,
+                        mergedStatus, photo, lat, lng);
+            } else {
+                return;                              // unknown spot type: skip
+            }
+            created.setUpdatedAt(updatedAt);
+            addLoadedSpot(created);
+            return;
+        }
+        // remote is newer: overwrite the shared/base fields in place.
+        // A type change on the same id is not supported (ids are unique
+        // per type in the app flow); the row keeps its concrete class.
+        local.setAreaName(area);
+        local.setDescription(desc);
+        local.setLatitude(lat);
+        local.setLongitude(lng);
+        if (local instanceof BinSpot && !"BIN".equals(type)) {
+            return;                                  // type mismatch: skip row
+        }
+        if (local instanceof DirtySpot) {
+            DirtySpot dirty = (DirtySpot) local;
+            if ("DIRTY".equals(type)) {
+                dirty.setReportedByUserId(reporterId);
+                dirty.setStatus(mergedStatus);
+                dirty.setEvidencePhotoPath(photo);
+            }
+        }
+        local.setUpdatedAt(updatedAt);
+    }
+
+    // Same merge for events; participants arrive as CSV ("U001,U002"/"NONE").
+    public void mergeRemoteEvent(String eventId, String title, String category,
+            String date, int maxCap, String participantsCsv,
+            double lat, double lng, java.time.Instant updatedAt) {
+        CleanupEvent local = findEventById(eventId);
+        if (local != null && !local.getUpdatedAt().isBefore(updatedAt)) {
+            if (local.getUpdatedAt().isAfter(updatedAt)) {
+                queueRowForPush("events", eventId, eventRowJson(local));
+            }
+            return;
+        }
+        if (local == null) {
+            CleanupEvent created = new CleanupEvent(eventId, title, category,
+                    date, maxCap, lat, lng);
+            applyParticipantsCsv(created, participantsCsv);
+            created.setUpdatedAt(updatedAt);
+            addLoadedEvent(created);
+            return;
+        }
+        // remote is newer: rebuild the participant list, keep the same object
+        local.setTitle(title);
+        local.setCategory(category);
+        local.setDate(date);
+        local.setMaxCapacity(maxCap);
+        local.setLatitude(lat);
+        local.setLongitude(lng);
+        local.clearParticipants();
+        applyParticipantsCsv(local, participantsCsv);
+        local.setUpdatedAt(updatedAt);
+    }
+
+    // Same merge for trash logs. Logs are immutable once written, so the
+    // merge only adds unknown ids (no in-place updates, no push-back).
+    public void mergeRemoteLog(String logId, String userId, String eventId,
+            String trashType, double weight, int pointsEarned, java.time.Instant updatedAt) {
+        for (int i = 0; i < logCount; i++) {
+            if (logs[i].getLogId().equals(logId)) {
+                return;                              // already known
+            }
+        }
+        TrashLog created = new TrashLog(logId, userId, eventId,
+                trashType, weight, pointsEarned);
+        created.setUpdatedAt(updatedAt);
+        addLoadedLog(created);
+    }
+
+    // Replays a "U001,U002"/"NONE" csv into the event's participant array.
+    private void applyParticipantsCsv(CleanupEvent event, String csv) {
+        if (csv == null || csv.isEmpty() || "NONE".equals(csv)) {
+            return;
+        }
+        String[] ids = csv.split(",");
+        for (int i = 0; i < ids.length; i++) {
+            String id = ids[i].trim();
+            if (!id.isEmpty()) {
+                event.addParticipant(id);
+            }
+        }
+    }
+
+    // Builds the role subclass for a synced user row (null on bad role).
+    private User buildUser(String role, String userId, String name, int points) {
+        if ("LOCAL".equals(role)) {
+            return new LocalVolunteer(userId, name, points);
+        }
+        if ("TOURIST".equals(role)) {
+            return new TouristVolunteer(userId, name, points);
+        }
+        if ("ORGANIZER".equals(role)) {
+            return new Organizer(userId, name, points);
+        }
+        if ("GOV".equals(role)) {
+            return new GovEmployee(userId, name, points);
+        }
+        return null;
+    }
+
+    // Row JSON builders shared by the merge push-back and the write paths.
+    String userRowJson(User u) {
+        return SupabaseClient.jsonObject(
+                "user_id", SupabaseClient.jsonString(u.getUserId()),
+                "role", SupabaseClient.jsonString(u.getRole()),
+                "name", SupabaseClient.jsonString(u.getName()),
+                "points", SupabaseClient.jsonNumber(u.getPoints()),
+                "password_salt", SupabaseClient.jsonString(u.getPasswordSalt()),
+                "password_hash", SupabaseClient.jsonString(u.getPasswordHash()));
+    }
+
+    String spotRowJson(BaliSpot s) {
+        String type = s instanceof BinSpot ? "BIN" : "DIRTY";
+        String bins = s instanceof BinSpot ? ((BinSpot) s).getBinCategories() : "";
+        String reporter = s instanceof DirtySpot ? ((DirtySpot) s).getReportedByUserId() : "";
+        String status = s instanceof DirtySpot ? ((DirtySpot) s).getStatus() : "";
+        String photo = s instanceof DirtySpot ? ((DirtySpot) s).getEvidencePhotoPath() : "";
+        return SupabaseClient.jsonObject(
+                "spot_id", SupabaseClient.jsonString(s.getSpotId()),
+                "spot_type", SupabaseClient.jsonString(type),
+                "area", SupabaseClient.jsonString(s.getAreaName()),
+                "description", SupabaseClient.jsonString(s.getDescription()),
+                "bin_categories", SupabaseClient.jsonString(bins),
+                "reporter_id", SupabaseClient.jsonString(reporter),
+                "status", SupabaseClient.jsonString(status),
+                "photo_name", SupabaseClient.jsonString(photo),
+                "lat", SupabaseClient.jsonNumber(s.getLatitude()),
+                "lng", SupabaseClient.jsonNumber(s.getLongitude()));
+    }
+
+    String eventRowJson(CleanupEvent e) {
+        return SupabaseClient.jsonObject(
+                "event_id", SupabaseClient.jsonString(e.getEventId()),
+                "title", SupabaseClient.jsonString(e.getTitle()),
+                "category", SupabaseClient.jsonString(e.getCategory()),
+                "event_date", SupabaseClient.jsonString(e.getDate()),
+                "max_capacity", SupabaseClient.jsonNumber(e.getMaxCapacity()),
+                "participants", SupabaseClient.jsonString(e.getParticipantsCsv()),
+                "lat", SupabaseClient.jsonNumber(e.getLatitude()),
+                "lng", SupabaseClient.jsonNumber(e.getLongitude()));
+    }
+
+    String logRowJson(TrashLog l) {
+        return SupabaseClient.jsonObject(
+                "log_id", SupabaseClient.jsonString(l.getLogId()),
+                "user_id", SupabaseClient.jsonString(l.getUserId()),
+                "event_id", SupabaseClient.jsonString(l.getEventId()),
+                "trash_type", SupabaseClient.jsonString(l.getTrashType()),
+                "weight_kg", SupabaseClient.jsonNumber(l.getWeightKg()),
+                "points_earned", SupabaseClient.jsonNumber(l.getPointsEarned()));
+    }
+
+    private void queueRowForPush(String table, String rowId, String jsonRow) {
+        recordChange(table, rowId, jsonRow, "");
+    }
+
     // ---------- ID generation from the highest existing numeric ID ----------
 
     // Scans loaded records so IDs keep increasing across restarts.
@@ -213,6 +494,19 @@ public class BaliEcoManager {
         return null;
     }
 
+    // Public spot lookup (used by the sync merge and the API layer).
+    public BaliSpot findSpotById(String spotId) {
+        if (spotId == null) {
+            return null;
+        }
+        for (int i = 0; i < spotCount; i++) {
+            if (spots[i].getSpotId().equals(spotId)) {
+                return spots[i];
+            }
+        }
+        return null;
+    }
+
     // Legacy overload kept so ConsoleMenu / SmokeTest / old callers keep
     // compiling while Member 3 wires the password flow: registers the user
     // WITHOUT credentials (first login sets the password, same self-service
@@ -257,6 +551,7 @@ public class BaliEcoManager {
         users[userCount] = user;
         userCount++;
         fileManager.saveUsers(this);
+        recordChange("users", user.getUserId(), userRowJson(user), "");
         return user;
     }
 
@@ -286,6 +581,7 @@ public class BaliEcoManager {
             String salt = PasswordUtil.newSalt();
             user.setPasswordCredentials(salt, PasswordUtil.hash(password, salt));
             fileManager.saveUsers(this);
+            recordChange("users", user.getUserId(), userRowJson(user), "");
             return user;
         }
         if (!PasswordUtil.verify(password, user.getPasswordSalt(), user.getPasswordHash())) {
@@ -468,6 +764,7 @@ public class BaliEcoManager {
         spots[spotCount] = spot;
         spotCount++;
         fileManager.saveSpots(this);
+        recordChange("spots", spot.getSpotId(), spotRowJson(spot), "");
         return spot;
     }
 
@@ -500,6 +797,7 @@ public class BaliEcoManager {
         spots[spotCount] = spot;
         spotCount++;
         fileManager.saveSpots(this);
+        recordChange("spots", spot.getSpotId(), spotRowJson(spot), safePhoto);
         return spot;
     }
 
@@ -552,6 +850,12 @@ public class BaliEcoManager {
         verifier.addPoints(verifier.calculateBonusPoints("VERIFY_CLEANUP"));
         fileManager.saveSpots(this);
         fileManager.saveUsers(this);
+        recordChange("spots", spot.getSpotId(), spotRowJson(spot),
+                spot.getEvidencePhotoPath());
+        recordChange("users", verifier.getUserId(), userRowJson(verifier), "");
+        if (reporter != null) {
+            recordChange("users", reporter.getUserId(), userRowJson(reporter), "");
+        }
         return "Spot marked CLEANED";
     }
 
@@ -618,6 +922,8 @@ public class BaliEcoManager {
         user.addPoints(user.calculateBonusPoints("HOST_EVENT"));
         fileManager.saveEvents(this);
         fileManager.saveUsers(this);
+        recordChange("events", event.getEventId(), eventRowJson(event), "");
+        recordChange("users", user.getUserId(), userRowJson(user), "");
         return event;
     }
 
@@ -644,6 +950,8 @@ public class BaliEcoManager {
         user.addPoints(user.calculateBonusPoints("JOIN_EVENT"));
         fileManager.saveEvents(this);
         fileManager.saveUsers(this);
+        recordChange("events", event.getEventId(), eventRowJson(event), "");
+        recordChange("users", user.getUserId(), userRowJson(user), "");
         return "Joined event!";
     }
 
@@ -687,17 +995,39 @@ public class BaliEcoManager {
         logCount++;
         fileManager.saveLogs(this);
         fileManager.saveUsers(this);
+        recordChange("trash_logs", log.getLogId(), logRowJson(log), "");
+        recordChange("users", user.getUserId(), userRowJson(user), "");
         return points + "|Level " + user.getLevel() + "|" + user.getBadgeName();
     }
 
-    // ---------- proof photos (delegated to FileManager) ----------
+    // ---------- proof photos (local store + optional cloud upload) ----------
 
+    // Saves the photo locally (as before) and, when the sync layer is
+    // online, mirrors it into the Supabase photos bucket. An offline or
+    // failed upload never blocks the local save - recordChange journals
+    // the photo for the next reconnect.
     public String storeSpotPhoto(byte[] bytes, String spotId) {
-        return fileManager.storePhoto(bytes, spotId);
+        String fileName = fileManager.storePhoto(bytes, spotId);
+        if (fileName != null) {
+            recordChange("photos", fileName, "", fileName);
+        }
+        return fileName;
     }
 
+    // Local file first (offline path); on a miss, the cloud copy is
+    // downloaded and cached back into data/photos/ so the next read is
+    // local. Returns null when the photo exists nowhere.
     public byte[] readSpotPhoto(String fileName) {
-        return fileManager.readPhoto(fileName);
+        byte[] local = fileManager.readPhoto(fileName);
+        if (local != null || sync == null || !sync.isOnline()) {
+            return local;
+        }
+        byte[] cloud = downloadCloudPhoto(fileName);
+        if (cloud == null) {
+            return null;
+        }
+        fileManager.writePhotoBytes(fileName, cloud);   // cache for next time
+        return cloud;
     }
 
     public boolean hasSpotPhoto(String fileName) {

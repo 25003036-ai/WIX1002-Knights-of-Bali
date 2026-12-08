@@ -80,6 +80,26 @@ public class CleanupEvent {
         }
     }
 
+    // Sync merge support: rebuild the whole row from a remote copy.
+    // clearParticipants empties the used slots so the csv replay
+    // (addParticipant) starts from a clean array.
+    public void clearParticipants() {
+        for (int i = 0; i < participantCount; i++) {
+            participantIds[i] = null;
+        }
+        participantCount = 0;
+    }
+
+    public void setTitle(String title) { this.title = title == null ? "" : title; }
+    public void setCategory(String category) { this.category = category == null ? "" : category; }
+    public void setDate(String date) { this.date = date == null ? "" : date; }
+    public void setMaxCapacity(int maxCapacity) {
+        // A merged row must never shrink below the used participant slots.
+        this.maxCapacity = Math.max(maxCapacity, participantCount);
+    }
+    public void setLatitude(double latitude) { this.latitude = latitude; }
+    public void setLongitude(double longitude) { this.longitude = longitude; }
+
     // Joins all participant IDs into one comma-separated string
     // using plain string concatenation "+" (Ch.2). Returns "NONE"
     // when the event has no participants yet, so the saved line
@@ -114,5 +134,15 @@ public class CleanupEvent {
     // pipe-delimited line always parses back with Double.parseDouble.
     private String coord(double value) {
         return String.format(java.util.Locale.US, "%.6f", value);
+    }
+
+    // Sync layer timestamp: when this row was last changed (cloud copy's
+    // updated_at). NOT written to events.txt - the file format is frozen;
+    // EPOCH means "loaded from file, never synced".
+    private java.time.Instant updatedAt = java.time.Instant.EPOCH;
+
+    public java.time.Instant getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(java.time.Instant updatedAt) {
+        this.updatedAt = updatedAt == null ? java.time.Instant.EPOCH : updatedAt;
     }
 }

@@ -70,6 +70,11 @@ public class StaticServer implements HttpHandler {
 
             byte[] bytes = readAll(file);
             exchange.getResponseHeaders().set("Content-Type", typeFor(clean));
+            // Nothing here sends an ETag or Last-Modified, so once a browser
+            // held a copy it could never revalidate it: an edited app.js or
+            // events.js would keep running yesterday's code for that tab.
+            // Allow caching, but make every reuse check back with the server.
+            exchange.getResponseHeaders().set("Cache-Control", "no-cache");
             exchange.sendResponseHeaders(200, bytes.length);
             OutputStream out = exchange.getResponseBody();
             out.write(bytes);

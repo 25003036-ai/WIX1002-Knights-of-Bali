@@ -62,6 +62,7 @@ KOB.mapView = (function () {
   var pickedAt = null;   // the draft pin's coordinates, for the report form
   var pickCallback = null; // one-shot: events.js asks for a meeting-point pick
   var entries = [];
+  var filter = "all";   // the chip row: all | dirty | bin | event
   var fitted = false;
   var browseAt = -1;
   var timer = null;
@@ -248,11 +249,23 @@ KOB.mapView = (function () {
     return marker;
   }
 
+  // The chip row (js/ui.js) narrows what is drawn without touching the
+  // records: the filter never decides what a spot is, only whether its pin
+  // is on screen right now.
+  function matchesFilter(entry) {
+    if (filter === "all") { return true; }
+    return entry.kind === filter;
+  }
+
+  function visibleEntries() {
+    return entries.filter(matchesFilter);
+  }
+
   function render() {
     pinLayer.clearLayers();
-    entries.forEach(drawPin);
+    visibleEntries().forEach(drawPin);
     el.empty.hidden = entries.length > 0 || backendDown;
-    el.browse.disabled = entries.length === 0;
+    el.browse.disabled = visibleEntries().length === 0;
     // browseAt survives the 5 s refresh: nextSpot() wraps modulo the list
     // length, so a refresh mid-browse resumes where the person left off
     // instead of always restarting at the first pin.
@@ -274,11 +287,23 @@ KOB.mapView = (function () {
     el.status.textContent = text;
   }
 
+  // A one-off message ("Finding your location…") that the 5 s poll must not
+  // overwrite a second later. Until the hold expires, updateStatus leaves the
+  // pill alone.
+  var statusHold = 0;
+
+  function holdStatus(text, ms) {
+    statusHold = Date.now() + ms;
+    el.status.hidden = false;
+    setStatus(text);
+  }
+
   function plural(count, one, many) {
     return count + " " + (count === 1 ? one : many);
   }
 
   function updateStatus() {
+    if (Date.now() < statusHold) { return; }
     if (backendDown) {
       el.status.hidden = false;
       setStatus("Cannot reach the Java backend. Start Main.java, then reload.");
@@ -290,15 +315,19 @@ KOB.mapView = (function () {
       return;
     }
 
+    // The counts follow the filter: what the person can see is what the
+    // status line describes.
+    var shown = visibleEntries();
+
     // The empty card already says there is nothing; do not say it twice.
-    if (entries.length === 0) {
+    if (shown.length === 0) {
       el.status.hidden = true;
       return;
     }
     el.status.hidden = false;
-    var dirty = entries.filter(function (e) { return e.kind === "dirty"; }).length;
-    var bins = entries.filter(function (e) { return e.kind === "bin"; }).length;
-    var events = entries.filter(function (e) { return e.kind === "event"; }).length;
+    var dirty = shown.filter(function (e) { return e.kind === "dirty"; }).length;
+    var bins = shown.filter(function (e) { return e.kind === "bin"; }).length;
+    var events = shown.filter(function (e) { return e.kind === "event"; }).length;
 
     setStatus(plural(dirty, "spot", "spots") + " to clean · " +
       plural(bins, "bin", "bins") + " · " +
@@ -419,9 +448,10 @@ KOB.mapView = (function () {
 
   // Keyboard route to the same information a tap gives: step through pins.
   function nextSpot() {
-    if (entries.length === 0) { return; }
-    browseAt = (browseAt + 1) % entries.length;
-    var entry = entries[browseAt];
+    var list = visibleEntries();
+    if (list.length === 0) { return; }
+    browseAt = (browseAt + 1) % list.length;
+    var entry = list[browseAt];
     openSheet(entry);
     reveal(entry, 14);
   }
@@ -471,15 +501,32 @@ KOB.mapView = (function () {
   }
 
   // The events page's "See the meeting point on the map" link.
+  //
+  // A reload can land straight on the Cleanups page, where the map has never
+  // been opened and has no pins yet — asking for an event there used to do
+  // nothing at all. Start the map if needed and wait briefly for its first
+  // load instead.
   function showEvent(eventId) {
-    var found = null;
-    entries.forEach(function (entry) {
-      if (entry.kind === "event" && entry.id === eventId) { found = entry; }
-    });
-    if (found) {
+    var tries = 0;
+
+    function attempt() {
+      var found = null;
+      entries.forEach(function (entry) {
+        if (entry.kind === "event" && entry.id === eventId) { found = entry; }
+      });
+      if (!found) { return false; }
       openSheet(found);
       reveal(found, 14);
+      return true;
     }
+
+    if (attempt()) { return; }
+    if (!map) { start(); }
+
+    (function retry() {
+      if (attempt() || tries++ > 24) { return; }
+      setTimeout(retry, 250);
+    })();
   }
 
   // ---------- backend ----------
@@ -602,10 +649,26 @@ KOB.mapView = (function () {
 
     el.locate.addEventListener("click", function () {
       if (!navigator.geolocation) {
-        setStatus("This browser cannot share a location. Pick the spot by tapping the map.");
+        holdStatus("This browser cannot share a location. Pick the spot by tapping the map.", 9000);
         return;
       }
-      setStatus("Finding your location…");
+
+      // Some browsers never call back at all while a permission prompt sits
+      // unanswered, so the button always resolves to a message on its own:
+      // a volunteer in the field is never left watching a spinner.
+      var answered = false;
+      var guard = setTimeout(function () {
+        finish("Location is taking too long. Pick the spot by tapping the map.");
+      }, 9000);
+
+      function finish(text) {
+        if (answered) { return; }
+        answered = true;
+        clearTimeout(guard);
+        holdStatus(text, 9000);
+      }
+
+      holdStatus("Finding your location…", 12000);
       navigator.geolocation.getCurrentPosition(function (position) {
         var lat = position.coords.latitude;
         var lng = position.coords.longitude;
@@ -614,9 +677,9 @@ KOB.mapView = (function () {
           radius: 8, weight: 3, color: "#FFFFFF", fillColor: "#0E3B36", fillOpacity: 1
         }).addTo(map);
         moveTo(lat, lng, 15);
-        updateStatus();
+        finish("Location found — tap the map to report the spot you are standing at.");
       }, function () {
-        setStatus("Location unavailable. Pick the spot by tapping the map.");
+        finish("Location unavailable. Pick the spot by tapping the map.");
       }, { timeout: 8000, maximumAge: 60000 });
     });
 
@@ -698,6 +761,12 @@ KOB.mapView = (function () {
     afterAdd: afterAdd,
     showEvent: showEvent,
     pickForCreate: pickForCreate,
+    // The chip row's filter (js/ui.js): redraw with just one kind of pin.
+    setFilter: function (kind) {
+      filter = kind || "all";
+      render();
+      updateStatus();
+    },
     // The Leaflet instance, for the photo report and Gov tools that come
     // next: they need the tapped coordinates.
     getMap: function () { return map; }

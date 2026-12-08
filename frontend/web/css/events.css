@@ -1,259 +1,267 @@
 /* ==================== events.css ====================
-   Phase 6: the Events page and the government sheets.
+   The Cleanups page. The card is the unit: a date, a title, and one big
+   number — the volunteers who took the places — set in the display serif so
+   it reads before anything else. */
 
-   A quiet reading column: events are quiet white cards on the shared grid
-   (not the map's floating chrome — this is a reading page, so the corners
-   stay square). One memorable element per area:
-     * the seat count, set in the display serif — the number that decides
-       whether a person can still get in;
-     * the trash-logger's gain line, the same serif voice when Java's
-       points come back;
-     * the impact report, three lines of record.
-   The government sheets reuse the map's sheet language; the GOV bin tool
-   is jade like the pin it creates. */
+/* ---------------- segmented control ---------------- */
 
-/* ---------------- event cards ---------------- */
+.segmented {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 3px;
+  padding: 4px;
+  background: var(--sand-deep);
+  border-radius: 999px;
+}
+
+.segmented__btn {
+  min-height: 34px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+}
+
+.segmented__btn:hover { color: var(--ink); }
+
+.segmented__btn.is-on {
+  background: var(--shell);
+  color: var(--marine);
+  box-shadow: var(--sh-1);
+}
+
+/* ---------------- the cards ---------------- */
+
+.event-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: 1fr;
+}
 
 .event {
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  padding: 16px 18px;
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
+  background: var(--shell);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-lg);
+  padding: 18px;
+  box-shadow: var(--sh-1);
+  transition: box-shadow 160ms var(--ease), transform 160ms var(--ease),
+    border-color 160ms var(--ease);
+}
+
+.event:hover {
+  box-shadow: var(--sh-2);
+  transform: translateY(-2px);
+  border-color: var(--rule-strong);
 }
 
 .event h3 {
-  font-family: var(--serif);
-  font-size: 19px;
-  font-weight: 700;
-  color: var(--ink);
+  font-size: 1.22rem;
+  color: var(--marine);
+  padding-right: 8px;
 }
 
 .event-day {
-  font-size: 13px;
-  color: var(--muted);
+  display: inline-flex;
+  align-self: flex-start;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--tide);
+  background: var(--jade-soft);
+  border-radius: 999px;
+  padding: 4px 10px;
 }
 
-.event-map { align-self: flex-start; }
-
-/* The seat count: the card's one memorable element, the serif voice.
-   Full events carry the rust note instead of the join button. */
+.event-map {
+  font-size: 12.5px;
+  align-self: flex-start;
+}
 
 .event-seats {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px 14px;
-  margin-top: 4px;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
 }
 
 .seat-count {
-  font-size: 13px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
   color: var(--muted);
+  flex: 1 1 100%;
 }
 
 .seat-count strong {
-  font-family: var(--serif);
-  font-size: 21px;
-  font-weight: 700;
-  color: var(--sea);
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--marine);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
-
-.seat-count strong.full { color: var(--rust); }
 
 .seat-note {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--jade);
+  flex: 1;
+}
+
+.seat-note.is-full { color: var(--coral); }
+
+.event-seats .btn { min-height: 40px; }
+
+/* Shown when Java already lists this volunteer on the cleanup: the card can
+   state the situation, but cannot offer a leave action — the backend has no
+   endpoint for it. */
+.event-joined {
   font-size: 12.5px;
+  font-weight: 500;
   color: var(--muted);
+  background: var(--sand-deep);
+  border-radius: var(--r-sm);
+  padding: 9px 12px;
 }
-
-.seat-note.is-full { color: var(--rust); }
-
-.event-seats .btn {
-  height: 40px;
-  margin-left: auto;
-  padding: 0 16px;
-}
-
-/* A join refusal: Java's message, a short stay, no alert box. */
 
 .event-problem {
-  font-size: 13px;
-  color: var(--danger-text);
-  border-top: 1px solid var(--rule);
-  padding-top: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--coral);
+  background: var(--coral-soft);
+  border-radius: var(--r-sm);
+  padding: 9px 12px;
 }
+
+/* .btn primary — the class events.js builds its Join button with */
+.btn.primary {
+  background: var(--tide);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(6, 44, 42, 0.16);
+}
+.btn.primary:hover { background: var(--tide-hover); }
+
+/* ---------------- seat meter (shared with the Today card) ---------------- */
+
+.seat-meter {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--sand-deep);
+  overflow: hidden;
+  width: 100%;
+}
+
+.seat-meter i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 3px;
+  background: var(--jade);
+  transition: width 300ms var(--ease);
+}
+
+.seat-meter--wide { flex: 1; min-width: 80px; }
+
+/* ---------------- empty state ---------------- */
 
 .events-empty {
-  border: 1px dashed var(--brass-light);
-  background: var(--surface);
-  padding: 24px;
-  text-align: center;
-}
-
-.events-empty strong { display: block; color: var(--ink); }
-.events-empty span { font-size: 13px; color: var(--muted); }
-
-.page-error {
-  color: var(--danger-text);
-  font-size: 13.5px;
-}
-
-/* ---------------- panels (logger, organizer) ---------------- */
-
-.panel {
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  padding: 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-
-.panel h3 {
-  font-family: var(--serif);
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--sea);
-}
-
-.panel-note {
+  gap: 3px;
+  background: var(--shell);
+  border: 1px dashed var(--rule-strong);
+  border-radius: var(--r-lg);
+  padding: 26px 20px;
+  text-align: center;
   font-size: 13px;
   color: var(--muted);
-  margin-top: -6px;
 }
 
-/* The scale: type, weight and the button on one row where the phone
-   allows, stacked where it does not. */
+.events-empty strong { color: var(--ink); font-size: 14.5px; font-family: var(--font-display); }
+
+/* ---------------- trash logger ---------------- */
+
+.log-panel { display: flex; flex-direction: column; gap: 14px; }
 
 .log-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
   gap: 12px;
+  grid-template-columns: 1fr;
 }
 
-.log-grid .field { grid-column: span 1; }
-
-.log-grid .btn { grid-column: 1 / -1; align-self: stretch; }
-
-/* The gain: Java's arithmetic, the serif voice, jade. */
-
-.log-gain {
+.gain {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: 8px;
-  padding: 12px 14px;
-  background: var(--jade-tint);
-  border-left: 3px solid var(--jade);
+  background: var(--marine);
+  color: #fff;
+  border-radius: var(--r-md);
+  padding: 14px 16px;
 }
 
-.log-gain strong {
-  font-family: var(--serif);
-  font-size: 19px;
-  font-weight: 700;
-  color: var(--jade);
+.gain strong {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--lime);
+  letter-spacing: -0.01em;
 }
 
-.log-gain span {
-  font-size: 13px;
-  color: var(--muted);
-}
+.gain span { font-size: 13px; color: #B7CFC8; }
 
-.log-gain[hidden] { display: none; }
+/* ---------------- hosting ---------------- */
 
-/* The organizer panel: two quiet actions and the report's record. */
+.org-panel { display: flex; flex-direction: column; gap: 14px; }
 
 .org-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 10px;
+  grid-template-columns: 1fr;
 }
 
 .report-body {
-  border-top: 1px solid var(--rule);
-  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--sand);
+  border-radius: var(--r-md);
+  padding: 16px;
 }
 
 .report-body p {
-  font-family: var(--serif);
-  font-size: 15.5px;
-  color: var(--ink);
+  font-size: 13.5px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--rule);
+}
+.report-body p:last-child { border-bottom: 0; padding-bottom: 0; }
+
+/* ---------------- wider layouts ---------------- */
+
+@media (min-width: 640px) {
+  .log-grid { grid-template-columns: 1fr 1fr; }
+  .log-grid .btn { grid-column: 1 / -1; }
+  .org-actions { grid-template-columns: auto auto; justify-content: start; }
 }
 
-.report-body p + p { margin-top: 6px; }
-
-/* ---------------- create-event sheet ----------------
-   Reading-page language, not map chrome: it sits in the page column, so it
-   keeps square corners and the quiet border. */
-
-.create-sheet {
-  position: relative;
-  z-index: 20;
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  padding: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.create-sheet[hidden] { display: none; }
-
-.create-sheet h3 {
-  font-family: var(--serif);
-  font-size: 19px;
-  font-weight: 700;
-  color: var(--sea);
-  padding-right: 36px;
-}
-
-.create-sheet .sheet-meta { font-size: 12.5px; color: var(--muted); }
-
-.create-sheet .field-label {
-  font-weight: 600;
-  font-size: 14px;
-  margin-bottom: 5px;
-  display: block;
-}
-
-.create-sheet .input { width: 100%; }
-.create-sheet .btn { align-self: stretch; }
-
-/* The sheet-close button, reused from the map sheets. */
-.create-sheet .sheet-close {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-}
-
-/* ---------------- government tools on the map ---------------- */
-
-/* The GOV bin tool: jade, the colour of the pin it creates. */
-
-.map-tool--gov { color: var(--jade); }
-.map-tool--gov:hover { color: var(--jade); }
-
-.map-tool--gov[hidden] { display: none; }
-
-/* The pick note, while choosing a meeting point. */
-
-.map-pick-note {
-  position: absolute;
-  left: 50%;
-  top: 76px;
-  transform: translateX(-50%);
-  z-index: 600;
-  margin: 0;
-  padding: 7px 14px;
-  border-radius: 999px;
-  background: var(--brass);
-  color: #FFFFFF;
-  font-size: 12.5px;
-  white-space: nowrap;
-}
-
-.map-pick-note[hidden] { display: none; }
-
-@media (max-width: 360px) {
-  .log-grid { grid-template-columns: 1fr; }
+@media (min-width: 900px) {
+  .event-grid { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+  .log-grid { grid-template-columns: 1.4fr 1fr 1fr auto; align-items: end; }
+  .log-grid .btn { grid-column: auto; }
 }

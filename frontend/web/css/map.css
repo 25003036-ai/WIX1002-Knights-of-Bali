@@ -1,85 +1,151 @@
 /* ==================== map.css ====================
-   Phase 4: the map page, restyled after the Beam-style map-app pattern:
-   a light, full-bleed map; floating pill chrome (banner, status, callouts,
-   FAB, right-side circular map controls); circular pins with white glyph
-   dots; a bottom-sheet card. The Knights of Bali identity stays: jade /
-   rust / brass pins (the map-pin colours the C# client uses), Segoe UI,
-   hairlines, square reading pages. Only the map speaks this app language. */
-
-/* The shared page padding belongs to reading pages; the map needs the edges. */
-.pages.is-map {
-  padding: 0;
-  gap: 0;
-  overflow: hidden;
-}
-
-#page-map {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  gap: 0;
-}
+   The Island page: a full-bleed map that owns the whole working area, with
+   floating glass chrome around it (status, filters, the next cleanup, tools,
+   the report button). Nothing here is a panel over a panel. */
 
 #map {
   position: absolute;
   inset: 0;
-  background: #E9EDEF;
+  z-index: 0;
+  background: #E8EDE6;
 }
 
-/* ---------------- floating chrome ----------------
-   Everything that sits on the map shares one recipe: a white card, a soft
-   cool shadow, 16px radius, no border. The radius is the one thing this
-   pattern buys over square corners — floating UI reads as "on top of the
-   map" when it is rounded, and the map is the only place we use it. */
+.leaflet-container {
+  font-family: var(--font-ui);
+  background: #E8EDE6;
+}
+
+.leaflet-control-attribution {
+  font-size: 10px;
+  background: rgba(255, 255, 255, 0.82);
+  color: var(--muted);
+  border-radius: 8px 0 0 0;
+  padding: 2px 8px;
+}
+
+.leaflet-control-attribution a { color: var(--tide); }
+
+/* ---------------- floating chrome ---------------- */
 
 .map-float {
-  background: var(--surface);
-  border-radius: 16px;
-  box-shadow: 0 4px 14px rgba(8, 40, 48, 0.18);
+  position: absolute;
+  z-index: 500;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(19, 32, 30, 0.07);
+  border-radius: var(--r-md);
+  box-shadow: var(--sh-2);
 }
 
-/* The banner: one brass idea on an otherwise quiet screen — the island's
-   next cleanup, so the map invites action the way a scooter banner does. */
-
-.map-banner {
+.map-top {
   position: absolute;
-  top: 10px;
+  z-index: 500;
+  top: 12px;
   left: 12px;
   right: 12px;
-  z-index: 600;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.map-status {
+  align-self: flex-start;
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  border-radius: 999px;
+  padding: 7px 13px;
+  box-shadow: var(--sh-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-pending {
+  align-self: flex-start;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--marine);
+  background: var(--brass-soft);
+  border: 1px solid #EBDCA0;
+  border-radius: 999px;
+  padding: 6px 12px;
+}
+
+/* ---------------- filters ---------------- */
+
+.map-chips {
+  position: absolute;
+  z-index: 500;
+  top: 58px;
+  left: 0;
+  right: 0;
+  display: flex;
+  gap: 7px;
+  padding: 2px 12px 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.map-chips::-webkit-scrollbar { display: none; }
+
+.map-chips .chip {
+  box-shadow: var(--sh-1);
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(8px);
+  flex: none;
+}
+
+.map-chips .chip[aria-pressed="true"] {
+  background: var(--marine);
+  border-color: var(--marine);
+  color: var(--lime);
+  box-shadow: var(--sh-2);
+}
+
+/* ---------------- next cleanup banner ---------------- */
+
+.map-banner {
+  left: 12px;
+  right: 12px;
+  bottom: 88px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  /* Only the arrow is a button; the card itself must not promise a click. */
-  touch-action: manipulation;
+  gap: 11px;
+  padding: 11px 12px;
 }
-
-.map-banner[hidden] { display: none; }
 
 .banner-icon {
-  flex-shrink: 0;
-  width: 38px;
-  height: 38px;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 11px;
   display: grid;
   place-items: center;
-  border-radius: 50%;
-  background: var(--brass);
-  color: var(--surface);
-  font: 700 16px var(--serif);
+  background: var(--brass-soft);
+  color: #7A6110;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
 }
 
-.banner-copy { flex: 1; min-width: 0; }
+.banner-copy { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 
 .banner-copy strong {
-  display: block;
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .banner-copy span {
-  display: block;
-  font-size: 12.5px;
+  font-size: 11.5px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -87,494 +153,232 @@
 }
 
 .banner-arrow {
-  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  flex: none;
   border: 0;
-  background: transparent;
-  color: var(--ink);
-  font-size: 20px;
+  border-radius: 50%;
+  background: var(--marine);
+  color: var(--lime);
+  font-size: 18px;
   line-height: 1;
   cursor: pointer;
-  padding: 4px 2px;
+  display: grid;
+  place-items: center;
+  transition: transform 150ms var(--ease);
 }
+.banner-arrow:hover { transform: translateX(2px); }
 
-/* Status line: a pill now, tucked under the banner. */
+/* ---------------- map tools ---------------- */
 
-.map-top {
+.map-controls {
   position: absolute;
-  top: 76px;
-  left: 12px;
+  z-index: 500;
   right: 12px;
-  z-index: 600;
+  top: 104px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  align-items: flex-start;
-  pointer-events: none;
-}
-
-.map-status {
-  margin: 0;
-  max-width: 100%;
-  padding: 7px 14px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 2px 8px rgba(8, 40, 48, 0.14);
-  color: var(--ink);
-  font-size: 12.5px;
-  line-height: 1.35;
-}
-
-.map-pending {
-  margin: 0;
-  max-width: 100%;
-  padding: 7px 14px;
-  border-radius: 999px;
-  background: var(--rust);
-  color: #FFFFFF;
-  font-size: 12.5px;
-  line-height: 1.35;
-}
-
-/* Right-side circular map controls, the pattern's signature pair. */
-
-.map-tools {
-  position: absolute;
-  right: 12px;
-  bottom: 26px;
-  z-index: 600;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
 }
 
 .map-tool {
+  width: 42px;
+  height: 42px;
+  border: 1px solid rgba(19, 32, 30, 0.08);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  color: var(--marine);
+  cursor: pointer;
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--surface);
-  box-shadow: 0 4px 14px rgba(8, 40, 48, 0.18);
-  color: var(--sea);
-  cursor: pointer;
-  touch-action: manipulation;
-  transition: background-color 120ms ease, transform 120ms ease;
+  box-shadow: var(--sh-1);
+  transition: background-color 150ms var(--ease), transform 150ms var(--ease);
 }
 
-.map-tool:hover { background: var(--paper); }
-.map-tool:active { transform: scale(0.94); }
+.map-tool svg { width: 19px; height: 19px; }
 
-.map-tool:disabled {
-  opacity: 0.45;
-  cursor: default;
+.map-tool:hover { background: #fff; transform: translateY(-1px); }
+
+.map-tool:disabled { opacity: 0.45; cursor: default; transform: none; }
+
+.map-tool--gov {
+  background: var(--jade-soft);
+  border-color: #B4E0CB;
+  color: var(--tide);
 }
 
-/* Icons are inline SVG, one per tool, hidden from AT (the button's
-   accessible name is the label). */
+.map-tool--gov:hover { background: #CDEBDC; }
 
-.map-tool svg {
-  width: 20px;
-  height: 20px;
-  display: block;
-}
-
-/* The FAB: the one big floating action. Round, sea, one glyph —
-   "report a dirty spot here". */
+/* ---------------- report button ---------------- */
 
 .map-fab {
   position: absolute;
-  left: 50%;
-  bottom: 26px;
-  transform: translateX(-50%);
-  z-index: 600;
+  z-index: 500;
+  right: 12px;
+  bottom: 22px;
+  width: 54px;
+  height: 54px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--coral);
+  color: #fff;
+  cursor: pointer;
   display: grid;
   place-items: center;
-  width: 62px;
-  height: 62px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--sea);
-  color: var(--surface);
-  box-shadow: 0 6px 18px rgba(14, 59, 54, 0.38);
-  cursor: pointer;
-  touch-action: manipulation;
-  transition: background-color 120ms ease, transform 120ms ease;
+  box-shadow: 0 8px 22px rgba(212, 85, 58, 0.42);
+  transition: transform 150ms var(--ease), background-color 150ms var(--ease);
 }
 
-.map-fab:hover { background: var(--sea-hover); }
-.map-fab:active { transform: translateX(-50%) scale(0.94); }
+.map-fab svg { width: 24px; height: 24px; }
+.map-fab:hover { background: #BE482F; transform: translateY(-2px); }
+.map-fab:active { transform: translateY(0); }
 
-.map-fab svg {
-  width: 26px;
-  height: 26px;
-  display: block;
+/* ---------------- notes & empties ---------------- */
+
+.map-pick-note {
+  position: absolute;
+  z-index: 500;
+  left: 50%;
+  top: 108px;
+  transform: translateX(-50%);
+  background: var(--marine);
+  color: var(--lime);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 9px 15px;
+  border-radius: 999px;
+  box-shadow: var(--sh-2);
+  max-width: calc(100% - 32px);
+  text-align: center;
 }
-
-/* Empty state sits in the middle and never swallows a tap. */
 
 .map-empty {
   position: absolute;
+  z-index: 480;
+  left: 50%;
   top: 50%;
-  left: 20px;
-  right: 20px;
-  transform: translateY(-50%);
-  z-index: 590;
-  margin: 0;
-  padding: 16px 18px;
-  border-radius: 16px;
+  transform: translate(-50%, -50%);
+  width: min(300px, calc(100% - 60px));
   background: rgba(255, 255, 255, 0.96);
-  border: 1px dashed var(--brass-light);
-  color: var(--muted);
+  backdrop-filter: blur(10px);
+  border-radius: var(--r-lg);
+  padding: 18px;
   font-size: 13px;
-  line-height: 1.45;
+  color: var(--muted);
   text-align: center;
-  pointer-events: none;
+  box-shadow: var(--sh-2);
 }
 
-.map-empty strong { color: var(--ink); }
-
-.map-empty[hidden] { display: none; }
+.map-empty strong { display: block; color: var(--ink); font-size: 14px; margin-bottom: 3px; }
 
 /* ---------------- pins ----------------
-   The Beam pattern: a circular pin with a white glyph. Ours keep the
-   product's colour language — rust = needs cleaning, jade = bin, brass =
-   event, sea = already cleaned — and get a single white dot (bins carry a
-   hollow ring, the "there are bins here" glyph without needing icons). */
+   Thirty-pixel circles coloured by what Java says the spot is. The glyph is
+   CSS only, so there is no icon font and no extra request. */
 
-.spot-pin { background: none; border: 0; }
+.spot-pin {
+  border-radius: 50% !important;
+  border: 2.5px solid #fff;
+  display: grid !important;
+  place-items: center;
+  box-shadow: 0 3px 10px rgba(6, 44, 42, 0.35);
+  transition: transform 140ms var(--ease);
+}
+
+.spot-pin:hover { transform: scale(1.12); }
 
 .spot-pin span {
   display: block;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--rust);
-  border: 3px solid #FFFFFF;
-  box-shadow: 0 3px 8px rgba(8, 40, 48, 0.35);
+  position: relative;
 }
 
-/* The white glyph dot every spot shares; clean pins keep it as the core. */
-.spot-pin--bin span::after,
+.spot-pin--dirty { background: var(--coral); }
+.spot-pin--bin { background: var(--jade); }
+.spot-pin--event { background: var(--brass); }
+.spot-pin--clean { background: var(--marine); }
+
+/* dirty: an exclamation mark — the universal "look here" */
+.spot-pin--dirty span {
+  width: 3px;
+  height: 11px;
+  border-radius: 2px;
+  background: #fff;
+}
+.spot-pin--dirty span::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 13px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+/* bin: a little container */
+.spot-pin--bin span {
+  width: 10px;
+  height: 11px;
+  border: 2px solid #fff;
+  border-radius: 2px 2px 3px 3px;
+  border-top-width: 3px;
+}
+
+/* event: a calendar */
+.spot-pin--event span {
+  width: 11px;
+  height: 11px;
+  border: 2px solid #fff;
+  border-radius: 2px;
+}
 .spot-pin--event span::after {
   content: "";
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 8px;
-  height: 8px;
-  border-radius: 5px;
-  background: #FFFFFF;
-  transform: translate(-50%, -50%);
+  left: -2px;
+  right: -2px;
+  top: 3px;
+  height: 2px;
+  background: #fff;
 }
 
-/* Bins: a hollow ring reads as "receptacle". */
-.spot-pin--bin span::after {
-  background: transparent;
-  border: 2.5px solid #FFFFFF;
+/* cleaned: a tick */
+.spot-pin--clean span {
+  width: 11px;
+  height: 6px;
+  border-left: 2.5px solid var(--lime);
+  border-bottom: 2.5px solid var(--lime);
+  transform: rotate(-45deg) translate(1px, -1px);
+  border-radius: 1px;
 }
 
-.spot-pin--bin span { background: var(--jade); }
-.spot-pin--event span { background: var(--brass); }
-.spot-pin--clean span { background: var(--sea); }
-.spot-pin--clean span::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #FFFFFF;
-  transform: translate(-50%, -50%);
+.leaflet-marker-icon.spot-pin { margin: 0; }
+
+/* ---------------- roomier chrome from tablet up ---------------- */
+
+@media (min-width: 640px) {
+  .map-top { top: 16px; left: 16px; right: 16px; }
+  .map-chips { top: 64px; padding-left: 16px; padding-right: 16px; }
+  .map-controls { right: 16px; top: 112px; }
+  .map-fab { right: 16px; bottom: 24px; width: 58px; height: 58px; }
+  .map-banner { left: 16px; right: 96px; bottom: 96px; max-width: 420px; }
 }
 
-.spot-pin:focus { outline: none; }
+@media (min-width: 1024px) {
+  .map-top { top: 20px; left: 20px; right: 20px; }
+  .map-chips { top: 70px; padding-left: 20px; }
 
-.spot-pin:focus span {
-  outline: 3px solid var(--brass);
-  outline-offset: 3px;
-}
+  .map-status,
+  .map-pending { font-size: 12.5px; padding: 8px 15px; }
 
-/* Draft pin (picked location): white ring with a brass core. */
-.leaflet-circle-marker-draft {
-  stroke: #FFFFFF;
-}
+  .map-controls { right: 20px; top: 120px; }
 
-/* ---------------- report sheet (Phase 5) ----------------
-   The map language continues: one rounded card lifting from the map. The
-   flow inside has a real sequence — photo, AI verdict, send — and the
-   verdict is its single memorable element: one word set in the display
-   serif, coloured by what the AI said, with a dot that carries the same
-   colour as the pin it will produce. Everything else stays quiet. */
+  .map-tool { width: 46px; height: 46px; border-radius: 14px; }
+  .map-tool svg { width: 21px; height: 21px; }
 
-.report-sheet {
-  z-index: 800;
-  gap: 10px;
-  max-height: 86%;
-}
+  .map-fab { right: 20px; bottom: 28px; width: 62px; height: 62px; border-radius: 20px; }
+  .map-fab svg { width: 26px; height: 26px; }
 
-.report-sheet .field-label {
-  font-weight: 600;
-  font-size: 14px;
-  margin-bottom: 5px;
-  display: block;
-}
+  .map-banner { left: 20px; bottom: 28px; right: auto; width: 380px; }
 
-.report-sheet .input { width: 100%; }
-
-.report-sheet .btn { align-self: stretch; }
-
-/* The photo tile: the same ink box the C# client uses, with the file
-   input laid invisibly over it so the whole tile is the pick target. */
-
-.photo-pick {
-  position: relative;
-  min-height: 150px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  background: var(--ink);
-  border-radius: 12px;
-  overflow: hidden;
-  touch-action: manipulation;
-}
-
-.photo-pick input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.photo-preview {
-  width: 100%;
-  max-height: 220px;
-  object-fit: cover;
-  display: block;
-}
-
-/* `display: block` above would otherwise beat the hidden attribute and leave
-   a broken-image icon on the empty photo tile. */
-.photo-preview[hidden] { display: none; }
-
-.photo-copy {
-  padding: 18px 20px;
-  color: var(--sea-mist);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.photo-copy strong { color: var(--surface); font-weight: 600; }
-
-.photo-name {
-  position: absolute;
-  left: 10px;
-  bottom: 8px;
-  margin: 0;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: rgba(8, 40, 48, 0.75);
-  color: #E3F0EB;
-  font-size: 11px;
-  max-width: 75%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
-}
-
-/* The verdict: one word, the serif voice, one of three colours. */
-
-.verdict {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 12px 14px;
-  background: var(--paper);
-  border-radius: 12px;
-}
-
-.verdict-dot {
-  flex-shrink: 0;
-  align-self: center;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 2px solid #FFFFFF;
-  box-shadow: 0 1px 3px rgba(8, 40, 48, 0.3);
-  background: var(--muted);   /* unsure, until Java says otherwise */
-}
-
-.verdict-word {
-  font-family: var(--serif);
-  font-size: 18px;
-  font-weight: 700;
-}
-
-.verdict-detail {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  color: var(--muted);
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-.verdict--rubbish .verdict-dot { background: var(--rust); }
-.verdict--rubbish .verdict-word { color: var(--rust); }
-
-.verdict--clean .verdict-dot { background: var(--jade); }
-.verdict--clean .verdict-word { color: var(--jade); }
-
-.verdict--offline .verdict-dot { background: var(--brass); }
-.verdict--offline .verdict-word { color: var(--brass); }
-
-.report-status {
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.report-sheet .form-error {
-  font-size: 13.5px;
-  color: var(--danger-text);
-  line-height: 1.45;
-}
-
-/* ---------------- bottom sheet ----------------
-   The pattern's card: white, rounded 20px top corners, lifts from the map
-   with a soft up-shadow, and a grab-handle bar to say "this is a sheet". */
-
-.sheet {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 700;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 70%;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 10px 20px 18px;
-  background: var(--surface);
-  border-radius: 20px 20px 0 0;
-  box-shadow: 0 -8px 24px rgba(8, 40, 48, 0.16);
-}
-
-.sheet[hidden] { display: none; }
-
-.sheet::before {
-  content: "";
-  width: 42px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--stone);
-  margin: 0 auto 4px;
-  flex-shrink: 0;
-}
-
-.sheet h3 {
-  padding-right: 36px;
-  font-family: var(--serif);
-  font-size: 19px;
-  font-weight: 700;
-  color: var(--sea);
-}
-
-.sheet-meta {
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-.sheet-note {
-  margin-top: 2px;
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.sheet-photo {
-  width: 100%;
-  max-height: 180px;
-  margin: 6px 0 2px;
-  object-fit: cover;
-  border-radius: 12px;
-}
-
-.sheet-photo[hidden] { display: none; }
-
-.sheet .link { margin-top: 4px; }
-
-/* The draft-pin sheet's door into the report flow. */
-.sheet .btn { margin-top: 6px; }
-
-
-.sheet-close {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 36px;
-  height: 36px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--paper);
-  color: var(--muted);
-  font-size: 22px;
-  line-height: 1;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.sheet-close:hover { color: var(--ink); }
-
-/* ---------------- Leaflet resets ---------------- */
-
-.leaflet-container {
-  font: 400 13px/1.45 var(--sans);
-  background: #E9EDEF;
-}
-
-.leaflet-control-attribution {
-  background: rgba(255, 255, 255, 0.88);
-  color: var(--muted);
-  font-size: 10px;
-  padding: 1px 6px;
-  border-radius: 6px 0 0 0;
-}
-
-.leaflet-control-attribution a { color: var(--sea); }
-
-/* Zoom buttons match the right-side circular controls. */
-.leaflet-control-zoom { border: 0; }
-
-.leaflet-control-zoom a {
-  width: 34px;
-  height: 34px;
-  line-height: 34px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--sea);
-  font-size: 17px;
-  box-shadow: 0 4px 14px rgba(8, 40, 48, 0.18);
-  margin-bottom: 6px;
-}
-
-.leaflet-control-zoom a:hover { background: var(--paper); }
-
-@media (prefers-reduced-motion: reduce) {
-  .map-tool, .map-fab { transition: none; }
-}
-
-.sheet-note[hidden] { display: none; }
-
-/* Small screens: the banner and status keep away from the notches. */
-@media (max-width: 360px) {
-  .map-banner { left: 8px; right: 8px; }
-  .map-top { left: 8px; right: 8px; }
-  .map-tools { right: 8px; }
+  .map-empty { font-size: 13.5px; padding: 22px; }
 }

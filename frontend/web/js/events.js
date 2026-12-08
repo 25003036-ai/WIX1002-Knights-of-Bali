@@ -68,6 +68,9 @@ KOB.eventsView = (function () {
         cap: cap,
         count: count,
         seatsLeft: seatsLeft,
+        // Field 7 is Java's participant list ("U001,U002" or "NONE"). It is
+        // the only honest way to know whether this volunteer already joined.
+        participants: (f[6] || "").trim(),
         lat: number(f[7]),
         lng: number(f[8])
       });
@@ -77,8 +80,17 @@ KOB.eventsView = (function () {
     return out;
   }
 
+  // Whether the signed-in volunteer is on Java's participant list already.
+  function hasJoined(event) {
+    var ids = (event.participants || "").toUpperCase();
+    var me = (KOB.session.userId || "").toUpperCase();
+    if (me === "" || ids === "" || ids === "NONE") { return false; }
+    return ids.split(",").some(function (id) { return id.trim() === me; });
+  }
+
   // One card: title, day, the plan, the seat count set in the serif voice,
-  // and one primary action — Join, or "Event is full" when Java says so.
+  // and one primary action — Join, "You have joined", or "Event is full"
+  // when Java says so.
   function eventCard(event) {
     var card = document.createElement("article");
     card.className = "event";
@@ -127,12 +139,21 @@ KOB.eventsView = (function () {
     if (event.seatsLeft <= 0) { note.classList.add("is-full"); }
     seatRow.appendChild(note);
 
+    var joined = hasJoined(event);
+
     var join = document.createElement("button");
     join.className = "btn primary";
     join.type = "button";
     join.textContent = "Join this cleanup";
     join.addEventListener("click", function () { joinEvent(event, join); });
-    if (event.seatsLeft <= 0) {
+    if (joined) {
+      // Java already lists this volunteer. The backend has no leave/unjoin
+      // endpoint (API_CONTRACT.md, ApiServer.route), so a second click could
+      // only be refused — the card shows the state instead of a dead button.
+      join.disabled = true;
+      join.textContent = "You have joined";
+      join.title = "Joining twice is not possible, and leaving is not available yet.";
+    } else if (event.seatsLeft <= 0) {
       // Java's EventFullException is the rule; with nothing left to join the
       // card says so plainly instead of offering a refused click.
       join.hidden = true;
@@ -140,6 +161,13 @@ KOB.eventsView = (function () {
     seatRow.appendChild(join);
 
     card.appendChild(seatRow);
+
+    if (joined) {
+      var why = document.createElement("p");
+      why.className = "event-joined";
+      why.textContent = "You are on this cleanup's list — leaving a cleanup isn't available yet.";
+      card.appendChild(why);
+    }
     return card;
   }
 
@@ -197,8 +225,15 @@ KOB.eventsView = (function () {
       if (!KOB.isOk(reply)) {
         button.disabled = false;
         button.textContent = "Join this cleanup";
-        // Java's own words: "Event is already full!" / "Already joined this event".
-        joinFailed(button, KOB.errorMessage(reply));
+        var message = KOB.errorMessage(reply);
+        // Joined from another tab or another session: show the true state
+        // rather than leaving a button that can only repeat the error.
+        if (/already joined/i.test(message)) {
+          refreshCard(event.id);
+          return;
+        }
+        // Java's own words: "Event is already full!"
+        joinFailed(button, message);
         return;
       }
       refreshCard(event.id);

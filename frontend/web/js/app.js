@@ -76,6 +76,30 @@ KOB.session = {
   // it and watchAuth logs the user out.
   refresh: function () {
     if (!this.isLoggedIn()) { return Promise.resolve(null); }
+
+    // A remembered session has no password in memory — it is never stored —
+    // so /api/login cannot be asked again. Rather than leave the header
+    // showing yesterday's points, take this volunteer's row from
+    // /api/leaderboard, which carries Points, Level and Badge exactly as
+    // Java computed them. Nothing is counted or derived here.
+    if (this.password === "") {
+      var self = this;
+      return KOB.api.leaderboard().then(function (reply) {
+        var rows = KOB.lines(reply);
+        for (var i = 0; i < rows.length; i++) {
+          var f = rows[i].split("|");
+          // Rows carry the name Java reported at login, not the user ID.
+          if (f.length >= 6 && f[1] === self.name) {
+            self.points = parseInt(f[3], 10) || 0;
+            self.level = parseInt(f[4], 10) || 0;
+            self.badge = f[5] || self.badge;
+            break;
+          }
+        }
+        return null;
+      });
+    }
+
     return this.login(this.userId, this.password);
   },
 
@@ -144,10 +168,12 @@ KOB.restoreSession = function (saved) {
 
 // ---------- router ----------
 
-KOB.TABS = ["map", "events", "eco", "ai", "me"];
+// Four destinations. Report and the AI sorter are actions, not places: they
+// open from the sidebar, the header, the bottom bar or a sheet (js/ui.js).
+KOB.TABS = ["home", "map", "events", "eco"];
 
 KOB.TAB_TITLES = {
-  map: "Map", events: "Events", eco: "Eco", ai: "AI", me: "Me"
+  home: "Today", map: "Island", events: "Cleanups", eco: "Impact"
 };
 
 // Hooks for later phases: { tab: { onShow: function } }.
@@ -189,7 +215,7 @@ KOB.showTab = function (tab) {
 
 KOB.route = function () {
   if (!KOB.session.isLoggedIn()) { KOB.showScreen("welcome"); return; }
-  var tab = (location.hash || "#map").replace("#", "");
+  var tab = (location.hash || "#home").replace("#", "");
   KOB.showTab(tab);
 };
 
@@ -227,8 +253,8 @@ KOB.renderUser = function () {
 
 KOB.openMain = function () {
   KOB.renderUser();
-  location.hash = "#map";
-  KOB.showTab("map");
+  location.hash = "#home";
+  KOB.showTab("home");
 };
 
 KOB.showError = function (elementId, message) {
@@ -260,7 +286,17 @@ KOB.bindAuth = function () {
     document.getElementById("register-name").focus();
   });
 
-  document.querySelectorAll(".page-head .back, .alt .link").forEach(function (el) {
+  // "I already have an account" promises the sign-in form, not the welcome
+  // screen, so it is bound on its own below; the generic back link below
+  // would otherwise send it to Welcome and the label would be a lie.
+  document.getElementById("link-tosignin").addEventListener("click", function (e) {
+    e.preventDefault();
+    KOB.hideError("welcome-problem");
+    KOB.showScreen("signin");
+    document.getElementById("signin-id").focus();
+  });
+
+  document.querySelectorAll(".page-head .back, .alt .link:not(#link-tosignin)").forEach(function (el) {
     el.addEventListener("click", function (e) {
       e.preventDefault();
       KOB.hideError("welcome-problem");

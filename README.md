@@ -27,6 +27,10 @@ Open `http://localhost:8080/` in a browser. The backend serves the Subak web app
 
 Copy `config.example.txt` to `config.txt` in the project root and paste an ILMU API key (`API_KEY=sk-...`). `config.txt` is gitignored and must never be committed. Without it, the app still runs and the AI Sorter shows the offline `FALLBACK|` Bali sorting advice.
 
+**5. Shared data between users (Supabase, on by default)**
+
+Every computer running the app syncs with the team's Supabase project (public URL + key in `config.example.txt`), so all users share one map, event list and leaderboard; changes from other machines appear within about 5 seconds. It keeps working offline and catches up when the network returns. Profile pictures and event points/status need the extra columns from `docs/supabase/migration-subak.sql` (run once in the Supabase SQL Editor). To turn sync off, put `SUPABASE_URL=` in `config.txt`. Details: `docs/supabase/setup.md`.
+
 Notes:
 - `data/*.txt` is created automatically on first save and is gitignored, so the repository always starts from a clean state.
 - Web app details: `frontend/web/README.md`. The interface is available in English, Bahasa Melayu, 中文 and தமிழ் (picker next to the avatar, top left).

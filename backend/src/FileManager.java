@@ -78,6 +78,29 @@ public class FileManager {
         return readPhoto(fileName) != null;
     }
 
+    // Caches a cloud-downloaded photo under its own (already safe) name.
+    // Best effort: a failure just means the next read goes to the cloud
+    // again. Only safe names are written, same rule as readPhoto.
+    public void writePhotoBytes(String fileName, byte[] bytes) {
+        if (!isSafePhotoName(fileName) || bytes == null || bytes.length == 0
+                || bytes.length > MAX_PHOTO_BYTES) {
+            return;
+        }
+        FileOutputStream out = null;
+        try {
+            out = new FileOutputStream(new File(getPhotoDir(), fileName));
+            out.write(bytes);
+            out.flush();
+        } catch (Exception e) {
+            System.err.println("WARNING: could not cache cloud photo " + fileName
+                    + " - " + e.getMessage());
+        } finally {
+            if (out != null) {
+                try { out.close(); } catch (Exception ignored) { }
+            }
+        }
+    }
+
     // Returns the bytes, or null for a missing or unsafe name. The name
     // check is what stops "../../config.txt" from escaping data/photos.
     public byte[] readPhoto(String fileName) {

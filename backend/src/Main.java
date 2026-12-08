@@ -12,7 +12,17 @@ public class Main {
         BaliEcoManager manager = new BaliEcoManager(fileManager);
         AIHelper aiHelper = new AIHelper(fileManager);
 
+        // Cloud sync (optional): attaches only when config.txt carries
+        // SUPABASE_URL + SUPABASE_ANON_KEY; otherwise DISABLED (purely
+        // file-based, exactly the original behaviour).
+        SyncManager sync = SyncManager.attach(manager, fileManager);
+        if (sync.isEnabled()) {
+            sync.startHeartbeat();
+            System.out.println("Supabase cloud sync enabled (heartbeat every 5 s).");
+        }
+
         ApiServer apiServer = new ApiServer(manager, aiHelper);
+        apiServer.setSyncManager(sync);
         boolean serverRunning = false;
         try {
             apiServer.start();

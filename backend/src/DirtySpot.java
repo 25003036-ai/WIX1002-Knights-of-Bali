@@ -41,6 +41,21 @@ public class DirtySpot extends BaliSpot {
         this.evidencePhotoFileName = photoFileName;
     }
 
+    // Sync merge setters: overwrite fields from a remote copy. The
+    // BaliEcoManager merge layer enforces the "CLEANED is sticky" rule
+    // BEFORE calling setStatus, so a plain setter is safe here.
+    public void setReportedByUserId(String reportedByUserId) {
+        this.reportedByUserId = reportedByUserId == null ? "" : reportedByUserId;
+    }
+
+    public void setStatus(String status) {
+        this.status = status == null ? "" : status;
+    }
+
+    public void setEvidencePhotoPath(String photoFileName) {
+        this.evidencePhotoFileName = photoFileName == null ? "" : photoFileName;
+    }
+
     // This spot's type code is "DIRTY".
     @Override
     public String getSpotType() { return "DIRTY"; }

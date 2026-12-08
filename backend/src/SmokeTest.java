@@ -10,6 +10,9 @@ public class SmokeTest {
     static int fail = 0;
 
     public static void main(String[] args) throws Exception {
+        // The config tests below rewrite config.txt: keep the real one
+        // (with its ILMU API key) and put it back however the run ends.
+        protectConfig();
         // fresh run: wipe any data from a previous test execution
         deleteFile("data/users.txt");
         deleteFile("data/spots.txt");
@@ -498,6 +501,94 @@ public class SmokeTest {
         deleteFile("data/logs.txt");
         deleteFile("data/cleanup_report.txt");
 
+        // 10. Supabase config parsing: the sync layer must switch on only
+        //     with a full URL+key pair, and never throw on any config state.
+        System.out.println("=== RUN 5: supabase config ===");
+        writeFile("config.txt", "API_KEY=sk-test\n"
+                + "SUPABASE_URL=https://abcd1234.supabase.co\n"
+                + "SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\n");
+        SupabaseConfig cfgFull = SupabaseConfig.load();
+        check("full url+key -> enabled", cfgFull.enabled()
+                && "https://abcd1234.supabase.co".equals(cfgFull.url()));
+        writeFile("config.txt", "SUPABASE_URL=https://abcd1234.supabase.co\n");
+        SupabaseConfig cfgHalf = SupabaseConfig.load();
+        check("url only (no key) -> disabled, no throw", !cfgHalf.enabled());
+        // an empty SUPABASE_URL= line is the way to switch sync off: it
+        // blocks the config.example.txt fallback.
+        writeFile("config.txt", "API_KEY=sk-test\nSUPABASE_URL=\n");
+        SupabaseConfig cfgOff = SupabaseConfig.load();
+        check("SUPABASE_URL= (empty) -> disabled (fallback blocked)", !cfgOff.enabled());
+        // a config.txt holding only the ILMU key must NOT switch sync off:
+        // the committed team project in config.example.txt still applies.
+        restoreExampleConfig();
+        writeFile("config.txt", "API_KEY=sk-test\n");
+        SupabaseConfig cfgAiOnly = SupabaseConfig.load();
+        check("config.txt with only API_KEY -> falls back to the team project",
+                cfgAiOnly.enabled() && cfgAiOnly.url().endsWith(".supabase.co"));
+        // fresh-clone scenario: no config.txt at all -> the committed
+        // public defaults in config.example.txt keep sync enabled.
+        deleteFile("config.txt");
+        SupabaseConfig cfgFallback = SupabaseConfig.load();
+        check("no config.txt -> falls back to config.example.txt defaults",
+                cfgFallback.enabled() && cfgFallback.url().endsWith(".supabase.co"));
+        // tests that need sync off delete config.example.txt keys too
+        // by writing a local override; restore the real state below.
+        restoreExampleConfig();
+
+        // 11. sync journal: pipe escaping round-trip, FIFO consumption, and
+        //     concurrent appends from 4 threads keep every line intact.
+        System.out.println("=== RUN 6: sync journal ===");
+        deleteFile("data/pending_sync.txt");
+        SyncJournal journal = new SyncJournal("data/pending_sync.txt");
+        journal.append("spots", "S001",
+                SupabaseClient.jsonObject(
+                        "spot_id", SupabaseClient.jsonString("S001"),
+                        "area", SupabaseClient.jsonString("Kuta|Beach")),
+                "");
+        journal.append("spots", "S002", "{}", "S002_123.jpg");
+        check("journal size 2 after two appends", journal.size() == 2);
+        SyncJournal.JournalEntry first = journal.peek();
+        check("FIFO: first entry is S001", "S001".equals(first.rowId)
+                && "spots".equals(first.table));
+        check("pipe inside jsonRow round-trips losslessly",
+                first.jsonRow.contains("Kuta|Beach"));
+        // consume FIFO order explicitly
+        journal.removeFirst();
+        SyncJournal.JournalEntry second = journal.peek();
+        check("FIFO: second entry is S002 with photo field",
+                "S002".equals(second.rowId) && "S002_123.jpg".equals(second.photoFile));
+        check("after removeFirst size 1", journal.size() == 1);
+        journal.clearAll();
+        check("clearAll empties the journal", journal.size() == 0);
+
+        // Review Focus #5: heartbeat can fire while ApiServer threads
+        // append; 200 concurrent appends must yield 200 intact lines.
+        final SyncJournal concurrent = new SyncJournal("data/pending_sync.txt");
+        Thread[] appenders = new Thread[4];
+        for (int t = 0; t < appenders.length; t++) {
+            final int tid = t;
+            appenders[t] = new Thread(new Runnable() {
+                public void run() {
+                    for (int k = 0; k < 50; k++) {
+                        concurrent.append("users", "U" + tid + "_" + k,
+                                "{\"points\":" + (tid * 50 + k) + "}", "");
+                    }
+                }
+            });
+        }
+        for (int t = 0; t < appenders.length; t++) { appenders[t].start(); }
+        for (int t = 0; t < appenders.length; t++) { appenders[t].join(); }
+        boolean allLinesIntact = concurrent.size() == 200;
+        for (int k = 0; k < 200 && allLinesIntact; k++) {
+            SyncJournal.JournalEntry e = concurrent.peek();
+            concurrent.removeFirst();
+            allLinesIntact = e != null && e.rowId.startsWith("U")
+                    && e.jsonRow.startsWith("{\"points\":");
+        }
+        check("200 concurrent appends keep every line intact (4 fields)",
+                allLinesIntact && concurrent.size() == 0);
+        deleteFile("data/pending_sync.txt");
+
         System.out.println();
         System.out.println("RESULT: " + pass + " passed, " + fail + " failed");
         if (fail > 0) {
@@ -519,6 +610,64 @@ public class SmokeTest {
         java.io.File f = new java.io.File(path);
         if (f.exists()) {
             f.delete();
+        }
+    }
+
+    // Safety net: this file is COMMITTED now (it carries the public
+    // Supabase defaults), so the smoke test must never leave a modified
+    // copy behind. If it somehow does not match git's version, this is a
+    // no-op restore of the shipped content.
+    // ---- keeping the developer's real config.txt safe ----
+    private static byte[] savedConfig = null;
+    private static boolean configProtected = false;
+
+    // Copies config.txt aside once and restores it when the JVM exits
+    // (normal end, failure or System.exit), so a test run never deletes
+    // the real file with its API key.
+    static synchronized void protectConfig() {
+        if (configProtected) {
+            return;
+        }
+        configProtected = true;
+        java.io.File f = new java.io.File("config.txt");
+        if (f.exists()) {
+            try {
+                savedConfig = java.nio.file.Files.readAllBytes(f.toPath());
+            } catch (Exception e) {
+                throw new IllegalStateException(
+                        "config.txt exists but cannot be read; not running tests that rewrite it");
+            }
+        }
+        Runtime.getRuntime().addShutdownHook(new Thread(new Runnable() {
+            public void run() {
+                restoreConfig();
+            }
+        }));
+    }
+
+    static void restoreConfig() {
+        try {
+            if (savedConfig != null) {
+                java.nio.file.Files.write(new java.io.File("config.txt").toPath(), savedConfig);
+            } else {
+                deleteFile("config.txt");
+            }
+        } catch (Exception e) {
+            System.err.println("Warning: could not restore config.txt - " + e.getMessage());
+        }
+    }
+
+    static void restoreExampleConfig() {
+        java.io.File f = new java.io.File("config.example.txt");
+        if (!f.exists()) {
+            try {
+                writeFile("config.example.txt",
+                        "API_KEY=PASTE_YOUR_KEY_HERE\n"
+                        + "SUPABASE_URL=https://befhyohlrlmtdytvizbv.supabase.co\n"
+                        + "SUPABASE_ANON_KEY=sb_publishable_Ec1NbHP-cfFtMb2vdC5maw_wHQcxlYO\n");
+            } catch (Exception e) {
+                System.err.println("Warning: could not restore config.example.txt");
+            }
         }
     }
 

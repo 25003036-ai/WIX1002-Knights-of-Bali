@@ -119,6 +119,16 @@ Run every command from the project root.
    the photo check is skipped, the description is typed by hand, and the
    sorter shows the offline Bali advice.
 
+5. Shared data between users (on by default): every computer running the
+   app syncs with the team's Supabase project (public URL + key in
+   config.example.txt), so everyone shares one map, event list and
+   leaderboard; other machines' changes appear within about 5 seconds.
+   Offline, the app keeps working on data/*.txt and catches up later.
+   Profile pictures and event points/status also sync once
+   docs/supabase/migration-subak.sql has been run once in the Supabase SQL
+   Editor. To turn sync off, put SUPABASE_URL= in config.txt.
+   Details: docs/supabase/setup.md.
+
 After changing CSS or JavaScript, hard-refresh the browser (Ctrl+Shift+R,
 or Cmd+Shift+R on a Mac) so it does not keep the old files.
 
@@ -236,7 +246,9 @@ VERIFY BEFORE DEMO
 -----------------------------------------------------------------------
 1. Java:   javac -d backend/out backend/src/*.java backend/src/exceptions/*.java
            java -cp backend/out SmokeTest        -> all checks pass
-   (SmokeTest wipes data/ - run it on a copy if you want to keep your data.)
+           java -cp backend/out OfflineSyncTest  -> all checks pass
+   (SmokeTest wipes data/ - run it on a copy if you want to keep your data.
+   config.txt is saved and put back by the tests.)
 2. Manual: start Java, open http://localhost:8080/, register a LOCAL
    (6+ character password), report a spot with a photo, reload the page (it
    should open the map again via the saved token), sign in as a GOV in a

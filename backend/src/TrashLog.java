@@ -34,4 +34,14 @@ public class TrashLog {
     public String toFileString() {
         return logId + "|" + userId + "|" + eventId + "|" + trashType + "|" + weightKg + "|" + pointsEarned;
     }
+
+    // Sync layer timestamp: when this row was last changed (cloud copy's
+    // updated_at). NOT written to logs.txt - the file format is frozen;
+    // EPOCH means "loaded from file, never synced".
+    private java.time.Instant updatedAt = java.time.Instant.EPOCH;
+
+    public java.time.Instant getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(java.time.Instant updatedAt) {
+        this.updatedAt = updatedAt == null ? java.time.Instant.EPOCH : updatedAt;
+    }
 }

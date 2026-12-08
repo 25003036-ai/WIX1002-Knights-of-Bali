@@ -71,6 +71,17 @@ public abstract class BaliSpot {
         return String.format(java.util.Locale.US, "%.6f", value);
     }
 
+    // Sync layer timestamp: when this row was last changed (cloud copy's
+    // updated_at). NOT written to spots.txt - the file format is frozen;
+    // EPOCH means "loaded from file, never synced", which always loses
+    // to a remote timestamp in last-write-wins.
+    private java.time.Instant updatedAt = java.time.Instant.EPOCH;
+
+    public java.time.Instant getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(java.time.Instant updatedAt) {
+        this.updatedAt = updatedAt == null ? java.time.Instant.EPOCH : updatedAt;
+    }
+
     // Abstract methods: every subclass must state what kind of spot
     // it is, how to summarise its status on screen, and how to save
     // itself into spots.txt.

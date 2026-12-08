@@ -79,6 +79,19 @@ older data keep working.
   (`exceptions/UnverifiedEvidenceException.java`), thrown by
   `manager.checkEvidence()`; the reply text is unchanged.
 
+## Cloud sync with Supabase (2026-12-08)
+
+Every machine keeps writing `data/*.txt` as before; `SyncManager` mirrors
+users, spots, events, trash logs and photos to the team's Supabase project
+(URL + publishable key in `config.example.txt`, overridable in
+`config.txt`) and pulls other machines' changes every 5 s, so users on
+different computers share one map, one event list and one leaderboard.
+No existing endpoint or reply changes. Two read-only endpoints report the
+state: `/api/syncStatus` and `/api/supabaseConfig` (table below).
+Profile pictures and event reward/organizer/status sync once the cloud
+has the columns from `docs/supabase/migration-subak.sql`; before that they
+stay local. Setup and conflict rules: `docs/supabase/setup.md`.
+
 ## Web frontend (no contract changes)
 
 `ApiServer` also serves a browser frontend from `frontend/web/` at
@@ -131,6 +144,8 @@ none of these values; it re-renders whatever Java returns.
 | `GET /api/askAI?item=oily+banana+leaf[&lang=ms]` | `aiHelper.ask(item, language)` | `OK\|Put banana leaf in Green Organic bin...` | `FALLBACK\|AI Sorter is currently offline. General Bali Rule: ...` |
 | `GET /api/describePhoto?token=...&name=...[&lang=ms]` (`userId=` localhost only) | `aiHelper.describePhoto()` | `OK\|Several plastic bottles and food wrappers scattered on the sand.` | `FALLBACK\|The AI could not describe this photo right now. ...` / `ERROR\|NotFound\|No such photo` / `ERROR\|UnauthorizedAccessException\|...` |
 | `GET /api/setAvatar?token=...&photo=U001_1732000123.jpg` (`userId=` localhost only) | `manager.setUserAvatar()` | `OK\|Avatar updated` / `OK\|Avatar removed` | `ERROR\|InvalidInput\|That photo is not one of your uploads` / `ERROR\|UnauthorizedAccessException\|...` |
+| `GET /api/syncStatus` | `ApiServer.syncStatus()` | `OK\|ONLINE` / `OK\|OFFLINE\|<pending changes>` / `OK\|DISABLED` | — |
+| `GET /api/supabaseConfig` | `SupabaseConfig.load()` | `OK\|<project url>\|<publishable key>` (public by design) | `ERROR\|Disabled\|Supabase sync is not configured` |
 | `GET /api/pendingCount` | `ApiServer.pendingCount()` | `OK\|3` (count of PENDING dirty spots) | `OK\|0` |
 | `GET /api/report?token=...` (`userId=` localhost only, Organizer only) | `manager.generateSummaryReport()` | `OK\|Total trash collected: 4.5 kg\|Cleaned spots: 1\|Top volunteer: Kadek (60 pts)` | `ERROR\|UnauthorizedAccessException\|Only Event Organizers can generate impact reports` |
 

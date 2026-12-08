@@ -94,6 +94,17 @@ public abstract class User {
         this.level = (this.points / 100) + 1;  // 170 points -> level 2
     }
 
+    // Sync merge setters: overwrite the whole row from a remote copy.
+    // Level is recomputed by addPoints so it never drifts out of sync.
+    public void setName(String name) {
+        this.name = name == null ? "" : name;
+    }
+
+    public void setPoints(int points) {
+        this.points = points;
+        this.level = (points / 100) + 1;
+    }
+
     // Returns a badge title depending on the total points.
     public String getBadgeName() {
         if (points >= 300) {
@@ -169,5 +180,15 @@ public abstract class User {
     public String toFileString() {
         return getRole() + "|" + userId + "|" + name + "|" + points + "|" + level
                 + "|" + passwordSalt + "|" + passwordHash + "|" + avatarPhoto;
+    }
+
+    // Sync layer timestamp: when this row was last changed (cloud copy's
+    // updated_at). NOT written to users.txt - the file format is frozen;
+    // EPOCH means "loaded from file, never synced".
+    private java.time.Instant updatedAt = java.time.Instant.EPOCH;
+
+    public java.time.Instant getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(java.time.Instant updatedAt) {
+        this.updatedAt = updatedAt == null ? java.time.Instant.EPOCH : updatedAt;
     }
 }

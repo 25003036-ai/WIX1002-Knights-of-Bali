@@ -53,13 +53,18 @@ public class SupabaseClient {
     // makes POST behave as upsert). jsonRow is a complete row object.
     public void upsert(String table, String jsonRow) throws SupabaseUnavailableException {
         send("POST", "/rest/v1/" + table,
-                jsonRow, "application/json", "Prefer: resolution=merge-duplicates", null);
+                jsonRow, "application/json", "resolution=merge-duplicates", null);
     }
 
     // Deletes one row by primary key. Only used if a delete ever enters
-    // the journal; the normal app flow updates rows instead.
+    // the journal; the normal app flow updates rows instead. Deletes by
+    // the table's primary key column (all four sync tables use *_id, not
+    // a generic "id" column).
     public void delete(String table, String rowId) throws SupabaseUnavailableException {
-        send("DELETE", "/rest/v1/" + table + "?id=eq." + urlEncode(rowId),
+        String pk = "trash_logs".equals(table) ? "log_id"
+                : ("events".equals(table) ? "event_id"
+                : ("spots".equals(table) ? "spot_id" : "user_id"));
+        send("DELETE", "/rest/v1/" + table + "?" + pk + "=eq." + urlEncode(rowId),
                 null, null, null, null);
     }
 
@@ -78,13 +83,15 @@ public class SupabaseClient {
             return new String[0][];
         }
         java.util.List<?> rows = (java.util.List<?>) parsed;
+        // PostgREST answers an array of row OBJECTS keyed by column name;
+        // cells come back in the requested columnsCsv order.
+        String[] columns = columnsCsv.split(",");
         String[][] out = new String[rows.size()][];
         for (int r = 0; r < rows.size(); r++) {
-            Object row = rows.get(r);
-            java.util.List<?> cells = (java.util.List<?>) row;
-            out[r] = new String[cells.size()];
-            for (int c = 0; c < cells.size(); c++) {
-                Object cell = cells.get(c);
+            java.util.Map<?, ?> row = (java.util.Map<?, ?>) rows.get(r);
+            out[r] = new String[columns.length];
+            for (int c = 0; c < columns.length; c++) {
+                Object cell = row.get(columns[c].trim());
                 if (cell == null || cell == Json.NULL) {
                     out[r][c] = "";
                 } else if (cell instanceof Double) {

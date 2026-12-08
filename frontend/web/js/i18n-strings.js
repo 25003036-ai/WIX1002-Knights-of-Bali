@@ -1658,5 +1658,190 @@ KOB.I18N_STRINGS = {
     ms: "Naga penjaga Besakih - pelindung tertinggi pulau ini",
     zh: "百沙基寺的守护神龙——岛上最崇高的守护者",
     ta: "பெசாகியின் டிராகன் காவலர் - தீவின் உயர்ந்த பாதுகாவலர்"
+  },
+  "Install the app": {
+    ms: "Pasang aplikasi",
+    zh: "安装应用",
+    ta: "செயலியை நிறுவு"
+  },
+  "On iPhone: tap Share, then “Add to Home Screen”.": {
+    ms: "Di iPhone: ketik Kongsi, kemudian “Tambah ke Skrin Utama”.",
+    zh: "在 iPhone 上：点按“分享”，然后选择“添加到主屏幕”。",
+    ta: "iPhone-இல்: பகிர் என்பதைத் தட்டி, பின் “முகப்புத் திரையில் சேர்” என்பதைத் தேர்ந்தெடுக்கவும்."
+  },
+  "You’re offline. Showing what you saw last; actions need a connection.": {
+    ms: "Anda di luar talian. Menunjukkan apa yang anda lihat kali terakhir; tindakan memerlukan sambungan.",
+    zh: "你已离线。正在显示你上次看到的内容；操作需要网络连接。",
+    ta: "நீங்கள் இணைப்பில் இல்லை. கடைசியாகப் பார்த்தவை காட்டப்படுகின்றன; செயல்களுக்கு இணைப்பு தேவை."
+  },
+  "Which events to show": {
+    ms: "Acara yang hendak ditunjukkan",
+    zh: "要显示的活动",
+    ta: "காட்ட வேண்டிய நிகழ்வுகள்"
+  },
+  "All events": {
+    ms: "Semua acara",
+    zh: "全部活动",
+    ta: "அனைத்து நிகழ்வுகள்"
+  },
+  "Favorites": {
+    ms: "Kegemaran",
+    zh: "收藏",
+    ta: "பிடித்தவை"
+  },
+  "No favorites yet. Hover an event and tap the heart to save it here.": {
+    ms: "Belum ada kegemaran. Letakkan tetikus pada acara dan ketik ikon hati untuk menyimpannya di sini.",
+    zh: "还没有收藏。将鼠标移到活动上并点按爱心，即可保存到这里。",
+    ta: "இன்னும் பிடித்தவை இல்லை. ஒரு நிகழ்வின் மேல் சுட்டியை வைத்து இதயத்தைத் தட்டி இங்கே சேமிக்கவும்."
+  },
+  "Choose a cover poster": {
+    ms: "Pilih poster muka depan",
+    zh: "选择封面海报",
+    ta: "அட்டைச் சுவரொட்டியைத் தேர்ந்தெடு"
+  },
+  "Optional. A portrait .jpg or .png works best (max 5 MB).": {
+    ms: "Pilihan. Gambar .jpg atau .png menegak paling sesuai (maks 5 MB).",
+    zh: "可选。竖版 .jpg 或 .png 效果最佳（最大 5 MB）。",
+    ta: "விருப்பத்தேர்வு. நெடுவாக்கு .jpg அல்லது .png சிறந்தது (அதிகபட்சம் 5 MB)."
+  },
+  "Chosen cover poster": {
+    ms: "Poster muka depan yang dipilih",
+    zh: "已选的封面海报",
+    ta: "தேர்ந்தெடுத்த அட்டைச் சுவரொட்டி"
+  },
+  "Close the event details": {
+    ms: "Tutup butiran acara",
+    zh: "关闭活动详情",
+    ta: "நிகழ்வு விவரங்களை மூடு"
+  },
+  "Daily streak": {
+    ms: "Rentetan harian",
+    zh: "每日连续",
+    ta: "தினசரி தொடர்"
+  },
+  "days in a row": {
+    ms: "hari berturut-turut",
+    zh: "天连续",
+    ta: "தொடர் நாட்கள்"
+  },
+  "day in a row": {
+    ms: "hari berturut-turut",
+    zh: "天连续",
+    ta: "தொடர் நாள்"
+  },
+  "×1 today": {
+    ms: "×1 hari ini",
+    zh: "今日 ×1",
+    ta: "இன்று ×1"
+  },
+  "×{x} today": {
+    ms: "×{x} hari ini",
+    zh: "今日 ×{x}",
+    ta: "இன்று ×{x}"
+  },
+  "Top three volunteers": {
+    ms: "Tiga sukarelawan teratas",
+    zh: "前三名志愿者",
+    ta: "முதல் மூன்று தன்னார்வலர்கள்"
+  },
+  "Climb the board: every report, bag and clean-up counts.": {
+    ms: "Naik papan: setiap laporan, beg dan pembersihan dikira.",
+    zh: "向上攀登：每一次举报、每一袋垃圾、每一场清洁都算数。",
+    ta: "பட்டியலில் உயருங்கள்: ஒவ்வொரு அறிக்கையும், பையும், சுத்தப் பணியும் கணக்கில் வரும்."
+  },
+  "Completed": {
+    ms: "Selesai",
+    zh: "已完成",
+    ta: "நிறைவடைந்தது"
+  },
+  "Full": {
+    ms: "Penuh",
+    zh: "已满",
+    ta: "நிரம்பியது"
+  },
+  "{count} of {cap} places taken": {
+    ms: "{count} daripada {cap} tempat telah diisi",
+    zh: "已占 {count}/{cap} 个名额",
+    ta: "{cap} இடங்களில் {count} நிரம்பின"
+  },
+  "Remove poster": {
+    ms: "Buang poster",
+    zh: "移除海报",
+    ta: "சுவரொட்டியை நீக்கு"
+  },
+  "Change poster": {
+    ms: "Tukar poster",
+    zh: "更换海报",
+    ta: "சுவரொட்டியை மாற்று"
+  },
+  "Add a poster": {
+    ms: "Tambah poster",
+    zh: "添加海报",
+    ta: "சுவரொட்டியைச் சேர்"
+  },
+  "Poster updated": {
+    ms: "Poster dikemas kini",
+    zh: "海报已更新",
+    ta: "சுவரொட்டி புதுப்பிக்கப்பட்டது"
+  },
+  "Poster removed": {
+    ms: "Poster dibuang",
+    zh: "海报已移除",
+    ta: "சுவரொட்டி நீக்கப்பட்டது"
+  },
+  "You joined {event}.": {
+    ms: "Anda telah menyertai {event}.",
+    zh: "你已加入{event}。",
+    ta: "நீங்கள் {event}-இல் சேர்ந்துள்ளீர்கள்."
+  },
+  "Day {n} of your streak · points ×{x} today": {
+    ms: "Hari ke-{n} rentetan anda · mata ×{x} hari ini",
+    zh: "连续第 {n} 天 · 今日积分 ×{x}",
+    ta: "உங்கள் தொடரின் {n}-ஆம் நாள் · இன்று புள்ளிகள் ×{x}"
+  },
+  "Save {event} to favorites": {
+    ms: "Simpan {event} ke kegemaran",
+    zh: "将{event}加入收藏",
+    ta: "{event}-ஐப் பிடித்தவையில் சேமி"
+  },
+  "Remove {event} from favorites": {
+    ms: "Buang {event} daripada kegemaran",
+    zh: "从收藏中移除{event}",
+    ta: "{event}-ஐப் பிடித்தவையிலிருந்து நீக்கு"
+  },
+  "Save": {
+    ms: "Simpan",
+    zh: "收藏",
+    ta: "சேமி"
+  },
+  "Saved": {
+    ms: "Disimpan",
+    zh: "已收藏",
+    ta: "சேமிக்கப்பட்டது"
+  },
+  "Log trash today to light your first 🔥. Each day in a row multiplies that day's points, up to ×5.": {
+    ms: "Log sampah hari ini untuk menyalakan 🔥 pertama anda. Setiap hari berturut-turut menggandakan mata hari itu, sehingga ×5.",
+    zh: "今天记录垃圾，点亮你的第一个 🔥。每连续一天，当天积分就会翻倍，最高 ×5。",
+    ta: "இன்று குப்பையைப் பதிவுசெய்து உங்கள் முதல் 🔥-ஐ ஏற்றுங்கள். ஒவ்வொரு தொடர் நாளும் அந்நாளின் புள்ளிகளைப் பெருக்கும், ×5 வரை."
+  },
+  "Today's 🔥 is lit. Every point you earn today counts ×{x}.": {
+    ms: "🔥 hari ini sudah menyala. Setiap mata yang anda peroleh hari ini dikira ×{x}.",
+    zh: "今天的 🔥 已点亮。你今天获得的每一分都按 ×{x} 计算。",
+    ta: "இன்றைய 🔥 ஏற்றப்பட்டது. இன்று நீங்கள் பெறும் ஒவ்வொரு புள்ளியும் ×{x} ஆகக் கணக்கிடப்படும்."
+  },
+  "Log trash today to keep your streak alive — miss a day and it starts again.": {
+    ms: "Log sampah hari ini untuk mengekalkan rentetan anda — terlepas sehari dan ia bermula semula.",
+    zh: "今天记录垃圾以保持连续——错过一天就会重新开始。",
+    ta: "உங்கள் தொடரைத் தக்கவைக்க இன்று குப்பையைப் பதிவுசெய்யுங்கள் — ஒரு நாள் தவறினால் மீண்டும் தொடங்கும்."
+  },
+  "{tier} tier badge": {
+    ms: "Lencana peringkat {tier}",
+    zh: "{tier}等级徽章",
+    ta: "{tier} படிநிலைப் பதக்கம்"
+  },
+  "Rank {rank}: {name}, {n} pts": {
+    ms: "Kedudukan {rank}: {name}, {n} mata",
+    zh: "第 {rank} 名：{name}，{n} 分",
+    ta: "தரம் {rank}: {name}, {n} புள்ளிகள்"
   }
 };

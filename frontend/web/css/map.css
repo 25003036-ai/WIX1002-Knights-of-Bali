@@ -219,10 +219,16 @@
   font: 600 13px/1.2 var(--body);
   cursor: pointer;
 }
-.layer-option img { width: 40px; height: 40px; opacity: 0.55; transition: transform 0.2s var(--ease), opacity 0.2s; }
+/* Square icons drawn for the buttons: a tied trash bag and a bin with
+   the recycling mark. They take the button's text colour. */
+.layer-icon { width: 40px; height: 40px; transition: transform 0.2s var(--ease); }
+.layer-icon .li-fill { fill: currentColor; opacity: 0.85; }
+.layer-icon .li-line { fill: none; stroke: #FFFFFF; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .layer-option:hover { color: var(--parchment); }
+.layer-option:hover .layer-icon { transform: translateY(-2px); }
 .layer-option.is-on { background: #FFFFFF; color: var(--plum); box-shadow: var(--shadow); }
-.layer-option.is-on img { opacity: 1; transform: scale(1.08); }
+.layer-option.is-on .layer-icon { transform: scale(1.08); }
+.layer-option.is-on .layer-icon .li-fill { opacity: 1; }
 
 .panel-title { font: 700 16px/1.2 var(--display); }
 .island-panel .panel-note { color: var(--mist); margin: var(--s1) 0 var(--s3); font-size: 14px; }

@@ -46,6 +46,13 @@ the columns up within a few seconds (the console prints
 `[Sync] Cloud has the Subak columns`). Until then everything else syncs
 and those fields simply stay on each machine.
 
+The same file also adds the **streak and poster columns**
+(`users.streak_days`, `users.last_streak_date`, `events.poster_photo`).
+If you ran an older copy of the migration, run the current file once
+more: it only adds what is missing. The console then prints
+`[Sync] Cloud has the streak and poster columns`. Favorite events are
+never synced; they stay in `data/favorites.txt` on each computer.
+
 ## How sync works (for evaluators)
 
 - **Offline**: the app keeps writing `data/*.txt` through FileManager,

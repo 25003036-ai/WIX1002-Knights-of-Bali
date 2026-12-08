@@ -4,7 +4,7 @@
 // Thin client: JS never computes points, levels,
 // badges or permissions — every value on screen is echoed from the Java
 // backend's pipe protocol. The session holds what /api/login reported and
-// is refreshed by asking /api/login again, never by counting locally.
+// is refreshed by asking /api/me with the token, never by counting locally.
 //
 // Routing is hash-based, so reload deep-links back to the same tab and the
 // browser back button walks the tab history. Every backend call goes through
@@ -31,12 +31,11 @@ KOB.session = {
   tierName: "",
   // Profile picture file name in data/photos/ ("" = pixel avatar).
   avatar: "",
-
-  // The password never leaves this tab: it is kept in memory only so
-  // refresh() can re-ask /api/login (the profile endpoint) without the
-  // user retyping it. It is not written to localStorage, and switch
-  // account / log out forget it immediately.
-  password: "",
+  // Daily streak as Java reported it: days in a row with a trash log,
+  // today's points multiplier, and whether today's fire is already lit.
+  streakDays: 0,
+  multiplier: 1,
+  litToday: false,
 
   isLoggedIn: function () { return this.token !== ""; },
   isGov: function () { return this.role === "GOV"; },
@@ -54,8 +53,31 @@ KOB.session = {
       badge: this.badge,
       tierNumber: this.tierNumber,
       tierName: this.tierName,
-      avatar: this.avatar
+      avatar: this.avatar,
+      streakDays: this.streakDays,
+      multiplier: this.multiplier,
+      litToday: this.litToday
     };
+  },
+
+  // Reads the profile line shared by /api/login and /api/me:
+  // OK|ROLE|UserID|Name|Points|Level|Badge|Token|TierNumber|TierName|Avatar
+  //   |StreakDays|Multiplier|LitToday
+  read: function (reply) {
+    var f = KOB.fields(reply);
+    this.role = f[1];
+    this.userId = f[2];
+    this.name = f[3];
+    this.points = parseInt(f[4], 10) || 0;
+    this.level = parseInt(f[5], 10) || 0;
+    this.badge = f[6] || "";
+    this.token = f[7] || this.token;
+    this.tierNumber = parseInt(f[8], 10) || 0;
+    this.tierName = f[9] || "";
+    this.avatar = f[10] || "";
+    this.streakDays = parseInt(f[11], 10) || 0;
+    this.multiplier = parseInt(f[12], 10) || 1;
+    this.litToday = f[13] === "YES";
   },
 
   // Loads the profile from the backend
@@ -66,29 +88,23 @@ KOB.session = {
     var self = this;
     return KOB.api.login(userId, password).then(function (reply) {
       if (!KOB.isOk(reply)) { return reply; }
-      var f = KOB.fields(reply);
-      self.role = f[1];
-      self.userId = f[2];
-      self.name = f[3];
-      self.points = parseInt(f[4], 10) || 0;
-      self.level = parseInt(f[5], 10) || 0;
-      self.badge = f[6] || "";
-      self.token = f[7] || "";
-      self.tierNumber = parseInt(f[8], 10) || 0;
-      self.tierName = f[9] || "";
-      self.avatar = f[10] || "";
-      self.password = password;
+      self.read(reply);
       return null;
     });
   },
 
-  // Re-reads points/level/badge after any action that can change them.
-  // Sessions last 24 hours, so the same credentials still work; if the
-  // token has died in the meantime, the next state-changing call reports
-  // it and watchAuth logs the user out.
+  // Re-reads points/level/badge/streak after any action that can change
+  // them, through /api/me with the session token (no password needed,
+  // so it also works after "remember me" restored the session). A dead
+  // token is reported by watchAuth, which logs the user out.
   refresh: function () {
     if (!this.isLoggedIn()) { return Promise.resolve(null); }
-    return this.login(this.userId, this.password);
+    var self = this;
+    return KOB.api.me(this.token).then(function (reply) {
+      if (!KOB.isOk(reply)) { return reply; }
+      self.read(reply);
+      return null;
+    });
   },
 
   logout: function () {
@@ -102,7 +118,9 @@ KOB.session = {
     this.tierNumber = 0;
     this.tierName = "";
     this.avatar = "";
-    this.password = "";
+    this.streakDays = 0;
+    this.multiplier = 1;
+    this.litToday = false;
   }
 };
 
@@ -157,7 +175,9 @@ KOB.restoreSession = function (saved) {
   KOB.session.tierNumber = parseInt(profile.tierNumber, 10) || 0;
   KOB.session.tierName = profile.tierName || "";
   KOB.session.avatar = profile.avatar || "";
-  KOB.session.password = "";
+  KOB.session.streakDays = parseInt(profile.streakDays, 10) || 0;
+  KOB.session.multiplier = parseInt(profile.multiplier, 10) || 1;
+  KOB.session.litToday = profile.litToday === true;
 };
 
 // ---------- router ----------
@@ -439,6 +459,7 @@ KOB.bindMain = function () {
     // Revoke the session server-side, then forget everything locally.
     // A failure (backend down) still logs the user out of this tab.
     KOB.api.logout(KOB.session.token);
+    if (KOB.pwa) { KOB.pwa.clearData(); }
     KOB.store.clear();
     KOB.session.logout();
     location.hash = "";

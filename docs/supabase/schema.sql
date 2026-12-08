@@ -25,6 +25,8 @@ create table if not exists users (
     password_salt text not null default '',
     password_hash text not null default '',
     avatar_photo  text,                     -- photo name | 'NONE' | NULL = not sent yet
+    streak_days      integer,               -- days in a row with a trash log | NULL = not sent yet
+    last_streak_date text,                  -- yyyy-MM-dd (UTC+8) | 'NONE' | NULL
     updated_at    timestamptz not null default now(),
     machine_id    text not null default ''
 );
@@ -56,6 +58,7 @@ create table if not exists events (
     reward_points integer,                  -- 0..200, NULL = not sent yet
     organizer_id  text,                     -- user id | 'NONE' | NULL
     status        text,                     -- OPEN | COMPLETED | NULL
+    poster_photo  text,                     -- cover poster photo name | 'NONE' | NULL
     updated_at    timestamptz not null default now(),
     machine_id    text not null default ''
 );

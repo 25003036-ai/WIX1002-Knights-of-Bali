@@ -79,6 +79,45 @@ older data keep working.
   (`exceptions/UnverifiedEvidenceException.java`), thrown by
   `manager.checkEvidence()`; the reply text is unchanged.
 
+## Streak, event posters, favorites, installable app (2026-12-08)
+
+All changes **append fields at the end** of existing lines or add new
+endpoints; every existing field keeps its position.
+
+- **Daily streak (🔥):** a user's first `/api/logTrash` of the day (days
+  count in Bali time, UTC+8) lights that day: +1 if yesterday was lit,
+  otherwise the streak restarts at 1. Once today is lit, **every** point
+  award that day (trash logs, joins, hosting, verified reports, completed
+  events) is multiplied by `min(streak, 5)`. Points earned before the day's
+  first trash log stay ×1. Java decides all of this (`User.lightStreak`,
+  `BaliEcoManager.awardPoints`); the client only shows the numbers.
+- **Profile line** (`/api/login` and the new `/api/me`) gains 3 trailing
+  fields: `...|AvatarPhoto|StreakDays|Multiplier|LitToday`
+  (`LitToday` is `YES` or `NO`; `StreakDays` is the streak still alive,
+  so 0 once a day was missed).
+- **`/api/logTrash`** gains 2 trailing fields: `OK|Points|Level|Badge|StreakDays|Multiplier`
+  (`Points` already includes the multiplier).
+- **`users.txt`** gains fields 9–10: `...|AvatarPhoto|StreakDays|LastStreakDate`
+  (`yyyy-MM-dd`, `""` when never lit). 5-, 7- and 8-field lines still load as 0 / never.
+- **Event posters:** an organizer uploads the image with `POST /api/photo`,
+  then passes its stored name as `poster=` to `/api/createEvent` or to
+  `/api/setEventPoster` (that event's organizer only; `photo=` blank removes
+  it). Java only accepts the organizer's **own** upload.
+- **`events.txt`** gains field 13: `...|Points|OrganizerID|Status|Poster`
+  (`NONE` when there is no poster). 7-, 9- and 12-field lines still load.
+- **Favorite events:** `/api/favoriteEvent` and `/api/favorites`, stored in
+  `data/favorites.txt` as `UserID|EventID` per line (max 1000). Favorites
+  stay on this computer; they are not synced to Supabase.
+- **Cloud columns:** `users.streak_days`, `users.last_streak_date` and
+  `events.poster_photo` (see `docs/supabase/migration-subak.sql`). Until the
+  cloud has them, streaks and posters stay local.
+- **Installable web app (PWA):** `StaticServer` serves `manifest.webmanifest`
+  (`application/manifest+json`) and `sw.js`. The service worker caches the
+  app shell and the last reply of the read-only endpoints (`events`,
+  `leaderboard`, `spots`, `tiers`, `me`, `favorites`, `pendingCount`,
+  `photo`). Offline, it answers those from the cache with the extra response
+  header `X-KOB-Offline: 1`; every state-changing call still needs Java.
+
 ## Cloud sync with Supabase (2026-12-08)
 
 Every machine keeps writing `data/*.txt` as before; `SyncManager` mirrors
@@ -123,7 +162,8 @@ none of these values; it re-renders whatever Java returns.
 
 | Endpoint & Query Params | Java Method | Success Response | Error / Fallback Example |
 | :--- | :--- | :--- | :--- |
-| `GET /api/login?userId=U001&password=...` | `manager.authenticate()` + `manager.createSession()` | `OK\|ROLE\|UserID\|Name\|Points\|Level\|Badge\|Token\|TierNumber\|TierName\|AvatarPhoto` | `ERROR\|NotFound\|User not found` / `ERROR\|InvalidInput\|Invalid user ID or password` |
+| `GET /api/login?userId=U001&password=...` | `manager.authenticate()` + `manager.createSession()` | `OK\|ROLE\|UserID\|Name\|Points\|Level\|Badge\|Token\|TierNumber\|TierName\|AvatarPhoto\|StreakDays\|Multiplier\|LitToday` | `ERROR\|NotFound\|User not found` / `ERROR\|InvalidInput\|Invalid user ID or password` |
+| `GET /api/me?token=...` | `manager.findUserById()` + `manager.getStreakText()` | Same line as login, e.g. `OK\|LOCAL\|U009\|Ayu\|25\|1\|Bali Scout\|<token>\|1\|Canang\|\|1\|1\|YES` | `ERROR\|UnauthorizedAccessException\|Session expired or not logged in - please login again` |
 | `GET /api/register?name=...&role=LOCAL&password=...` | `manager.registerUser()` (password >= 6 chars) | `OK\|U005\|Registered successfully` | `ERROR\|InvalidInput\|Invalid role` / `ERROR\|InvalidInput\|Password must be at least 6 characters` |
 | `POST /api/logout?token=...` | `manager.invalidateSession()` | `OK\|Logged out` | (none — unknown tokens also reply `OK`) |
 | `GET /api/leaderboard` | `manager.getLeaderboard()` | Lines: `Rank\|Name\|Role\|Points\|Level\|Badge\|Tier\|AvatarPhoto` | `EMPTY` |
@@ -135,12 +175,15 @@ none of these values; it re-renders whatever Java returns.
 | `GET /api/cleanSpot?token=...&spotId=...&photo=...` (`userId=` localhost only) | `manager.verifyDirtySpot()` | `OK\|Spot marked CLEANED` | `ERROR\|MissingEvidenceException\|Valid .jpg/.png photo path required` / `ERROR\|UnauthorizedAccessException\|...` |
 | `POST /api/photo?token=...` (body = raw jpg/png, max 5 MB; `userId=` localhost only) | `manager.storeSpotPhoto()` | `OK\|S002_1732000123.jpg` (stored file name) | `ERROR\|InvalidInput\|Unsupported photo format (jpg or png only)` / `ERROR\|InvalidInput\|Photo too large` / `ERROR\|UnauthorizedAccessException\|Session expired or not logged in - please login again` |
 | `GET /api/photo?name=S002_1732000123.jpg` | `manager.readSpotPhoto()` | raw image bytes with `Content-Type: image/jpeg` or `image/png` | `ERROR\|NotFound\|No such photo` |
-| `GET /api/events` | `manager.getEventsText()` | Lines: `EventID\|Title\|Category\|Date\|MaxCap\|Count\|P1,P2\|lat\|lng\|Points\|OrganizerID\|Status` (12) | `EMPTY` |
-| `GET /api/createEvent?token=...&title=...&category=...&date=...&maxCap=20[&lat&lng][&points=40]` (`userId=` localhost only) | `manager.createEvent()` | `OK\|E004\|Event created` | `ERROR\|UnauthorizedAccessException\|Only Organizers can create events` / `ERROR\|InvalidInput\|Event points must be a whole number from 0 to 200` |
+| `GET /api/events` | `manager.getEventsText()` | Lines: `EventID\|Title\|Category\|Date\|MaxCap\|Count\|P1,P2\|lat\|lng\|Points\|OrganizerID\|Status\|Poster` (13; `Poster` is `NONE` or a photo name) | `EMPTY` |
+| `GET /api/createEvent?token=...&title=...&category=...&date=...&maxCap=20[&lat&lng][&points=40][&poster=U002_1732000123.jpg]` (`userId=` localhost only) | `manager.createEvent()` | `OK\|E004\|Event created` | `ERROR\|UnauthorizedAccessException\|Only Organizers can create events` / `ERROR\|InvalidInput\|Event points must be a whole number from 0 to 200` / `ERROR\|InvalidInput\|Title, category and date are required, and the poster must be your own upload` |
+| `GET /api/setEventPoster?token=...&eventId=...&photo=U002_1732000123.jpg` (`userId=` localhost only) | `manager.setEventPoster()` | `OK\|Poster updated` / `OK\|Poster removed` (blank `photo=`) | `ERROR\|UnauthorizedAccessException\|Only this event's organizer can change its poster` / `ERROR\|InvalidInput\|That photo is not one of your uploads` / `ERROR\|NotFound\|Event not found` |
 | `GET /api/setEventPoints?token=...&eventId=...&points=60` (`userId=` localhost only) | `manager.setEventPoints()` | `OK\|Event points set to 60` | `ERROR\|UnauthorizedAccessException\|Only this event's organizer can change its points` / `ERROR\|EventClosedException\|This event is already completed` / `ERROR\|InvalidInput\|Event points must be a whole number from 0 to 200` / `ERROR\|NotFound\|User or event not found` |
 | `GET /api/completeEvent?token=...&eventId=...` (`userId=` localhost only) | `manager.completeEvent()` | `OK\|Event completed\|PaidCount\|Points` (e.g. `OK\|Event completed\|2\|60`) | `ERROR\|UnauthorizedAccessException\|Only this event's organizer can complete it` / `ERROR\|EventClosedException\|This event is already completed` / `ERROR\|NotFound\|User or event not found` |
+| `GET /api/favoriteEvent?token=...&eventId=...&on=true` (`on=false` removes; `userId=` localhost only) | `manager.setFavorite()` | `OK\|ADDED` / `OK\|REMOVED` | `ERROR\|NotFound\|Event not found` / `ERROR\|UnauthorizedAccessException\|...` |
+| `GET /api/favorites?token=...` (`userId=` localhost only) | `manager.getFavoritesCsv()` | `OK\|E001,E003` / `OK\|NONE` | `ERROR\|UnauthorizedAccessException\|...` |
 | `GET /api/joinEvent?token=...&eventId=...` (`userId=` localhost only) | `manager.joinEvent()` | `OK\|Joined event!` | `ERROR\|EventFullException\|Event is already full!` / `ERROR\|DuplicateJoinException\|Already joined this event` / `ERROR\|EventClosedException\|This event is already completed` |
-| `GET /api/logTrash?token=...&eventId=...&type=Plastic&weight=4.5` (`userId=` localhost only) | `manager.logTrash()` | `OK\|45\|Level 1\|Bali Scout` (4.5 kg = 45 pts) | `ERROR\|InvalidTrashInputException\|Weight must be > 0 and <= 500 kg` |
+| `GET /api/logTrash?token=...&eventId=...&type=Plastic&weight=4.5` (`userId=` localhost only) | `manager.logTrash()` | `OK\|45\|Level 1\|Bali Scout\|1\|1` (4.5 kg = 45 pts; then `StreakDays\|Multiplier`, and Points already includes the multiplier) | `ERROR\|InvalidTrashInputException\|Weight must be > 0 and <= 500 kg` |
 | `GET /api/askAI?item=oily+banana+leaf[&lang=ms]` | `aiHelper.ask(item, language)` | `OK\|Put banana leaf in Green Organic bin...` | `FALLBACK\|AI Sorter is currently offline. General Bali Rule: ...` |
 | `GET /api/describePhoto?token=...&name=...[&lang=ms]` (`userId=` localhost only) | `aiHelper.describePhoto()` | `OK\|Several plastic bottles and food wrappers scattered on the sand.` | `FALLBACK\|The AI could not describe this photo right now. ...` / `ERROR\|NotFound\|No such photo` / `ERROR\|UnauthorizedAccessException\|...` |
 | `GET /api/setAvatar?token=...&photo=U001_1732000123.jpg` (`userId=` localhost only) | `manager.setUserAvatar()` | `OK\|Avatar updated` / `OK\|Avatar removed` | `ERROR\|InvalidInput\|That photo is not one of your uploads` / `ERROR\|UnauthorizedAccessException\|...` |
@@ -176,6 +219,7 @@ logs the user out on the "Session expired" error.
 | `KOB.api` method | Endpoint it calls |
 | :--- | :--- |
 | `login(userId, password)` | `GET /api/login` |
+| `me(token)` | `GET /api/me` |
 | `register(name, role, password)` | `GET /api/register` |
 | `logout(token)` | `POST /api/logout` |
 | `leaderboard()` | `GET /api/leaderboard` |
@@ -189,7 +233,10 @@ logs the user out on the "Session expired" error.
 | `uploadPhoto(token, bytes)` | `POST /api/photo` |
 | `downloadPhoto(name)` / `photoUrl(name)` | `GET /api/photo` |
 | `events()` | `GET /api/events` |
-| `createEvent(token, title, category, date, maxCap, point, points)` | `GET /api/createEvent` |
+| `createEvent(token, title, category, date, maxCap, point, points, poster)` | `GET /api/createEvent` |
+| `setEventPoster(token, eventId, photoName)` | `GET /api/setEventPoster` |
+| `favoriteEvent(token, eventId, on)` | `GET /api/favoriteEvent` |
+| `favorites(token)` | `GET /api/favorites` |
 | `setEventPoints(token, eventId, points)` | `GET /api/setEventPoints` |
 | `completeEvent(token, eventId)` | `GET /api/completeEvent` |
 | `joinEvent(token, eventId)` | `GET /api/joinEvent` |

@@ -29,7 +29,18 @@ Copy `config.example.txt` to `config.txt` in the project root and paste an ILMU 
 
 **5. Shared data between users (Supabase, on by default)**
 
-Every computer running the app syncs with the team's Supabase project (public URL + key in `config.example.txt`), so all users share one map, event list and leaderboard; changes from other machines appear within about 5 seconds. It keeps working offline and catches up when the network returns. Profile pictures and event points/status need the extra columns from `docs/supabase/migration-subak.sql` (run once in the Supabase SQL Editor). To turn sync off, put `SUPABASE_URL=` in `config.txt`. Details: `docs/supabase/setup.md`.
+Every computer running the app syncs with the team's Supabase project (public URL + key in `config.example.txt`), so all users share one map, event list and leaderboard; changes from other machines appear within about 5 seconds. It keeps working offline and catches up when the network returns. Profile pictures, event points/status, streaks and event posters need the extra columns from `docs/supabase/migration-subak.sql` (run once in the Supabase SQL Editor). To turn sync off, put `SUPABASE_URL=` in `config.txt`. Details: `docs/supabase/setup.md`.
+
+**6. Install on a phone and use offline (optional, for demos)**
+
+Subak is an installable web app (`manifest.webmanifest` + service worker `sw.js`). After one visit it keeps the app and the last data it showed, so it still opens offline. Phones only install it over HTTPS, so expose the local server through a free Cloudflare quick tunnel:
+
+```
+brew install cloudflared
+cloudflared tunnel --url http://localhost:8080
+```
+
+Open the printed `https://…trycloudflare.com` address on the phone, then choose **Install the app** in the avatar menu (Android) or **Share → Add to Home Screen** (iPhone). The address is public while the tunnel runs: stop it with Ctrl+C after the demo.
 
 Notes:
 - `data/*.txt` is created automatically on first save and is gitignored, so the repository always starts from a clean state.

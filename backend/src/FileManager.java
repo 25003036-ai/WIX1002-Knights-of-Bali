@@ -178,6 +178,27 @@ public class FileManager {
         loadSpots(manager);
         loadEvents(manager);
         loadLogs(manager);
+        loadFavorites(manager);
+    }
+
+    // favorites.txt: UserID|EventID - one liked event per line.
+    private void loadFavorites(BaliEcoManager manager) {
+        loadLines("favorites.txt", new LineHandler() {
+            public void handle(String line, BaliEcoManager m) {
+                String[] parts = line.split("\\|", -1);
+                if (parts.length >= 2) {
+                    m.addLoadedFavorite(parts[0], parts[1]);
+                }
+            }
+        }, manager);
+    }
+
+    public void saveFavorites(BaliEcoManager manager) {
+        saveLines("favorites.txt", new SaveHandler() {
+            public String toLine(BaliEcoManager m, int i) {
+                return m.getFavoriteLineAt(i);
+            }
+        }, manager.getFavoriteCount(), manager);
     }
 
     private void loadUsers(BaliEcoManager manager) {
@@ -197,6 +218,16 @@ public class FileManager {
                     // Field 8 = profile picture file name (newer files only).
                     if (user != null && parts.length >= 8) {
                         user.setAvatarPhoto(parts[7]);
+                    }
+                    // Fields 9-10 = daily streak (newer files only).
+                    if (user != null && parts.length >= 10) {
+                        int days = 0;
+                        try {
+                            days = Integer.parseInt(parts[8].trim());
+                        } catch (NumberFormatException e) {
+                            days = 0;
+                        }
+                        user.setStreak(days, parts[9]);
                     }
                     if (user != null) {
                         m.addLoadedUser(user);
@@ -284,6 +315,10 @@ public class FileManager {
                             event.markCompleted();
                         }
                     }
+                    // Field 13 = cover poster file name ("NONE" = none).
+                    if (parts.length >= 13) {
+                        event.setPosterPhoto(parts[12]);
+                    }
                     String csv = parts[6];
                     if (!"NONE".equals(csv) && !csv.isEmpty()) {
                         // rebuild the participant list from the comma-separated
@@ -355,7 +390,7 @@ public class FileManager {
         void handle(String line, BaliEcoManager manager);
     }
 
-    // users.txt: ROLE|UserID|Name|Points|Level|Salt|Hash|AvatarPhoto
+    // users.txt: ROLE|UserID|Name|Points|Level|Salt|Hash|AvatarPhoto|StreakDays|LastStreakDate
     // (via Member 1's toFileString)
     public void saveUsers(BaliEcoManager manager) {
         saveLines("users.txt", new SaveHandler() {
@@ -374,7 +409,7 @@ public class FileManager {
         }, manager.getSpotCount(), manager);
     }
 
-    // events.txt: EventID|Title|Category|Date|MaxCap|Count|P1,P2
+    // events.txt: EventID|Title|Category|Date|MaxCap|Count|P1,P2|lat|lng|Points|Org|Status|Poster
     public void saveEvents(BaliEcoManager manager) {
         saveLines("events.txt", new SaveHandler() {
             public String toLine(BaliEcoManager m, int i) {

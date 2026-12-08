@@ -695,3 +695,26 @@ input[type="date"].input { color-scheme: light; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- installable app (PWA) ---------- */
+
+.install-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); }
+.install-btn svg { width: 16px; height: 16px; fill: currentColor; }
+.install-hint { font-size: 13px; color: var(--mist); }
+
+/* Shown while the app runs from its offline copy (js/pwa.js). */
+.offline-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  margin: 0;
+  padding: 6px var(--s4);
+  background: #FFF4E3;
+  border-bottom: 1px solid #F3D9A8;
+  color: #7A4A07;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+.offline-note svg { width: 16px; height: 16px; flex: none; fill: currentColor; }

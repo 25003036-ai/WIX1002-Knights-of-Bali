@@ -23,14 +23,15 @@ public class StaticServer implements HttpHandler {
 
     private static final String[] PAGE_TYPES = {
         ".html", ".htm", ".css", ".js", ".svg", ".png", ".jpg", ".jpeg",
-        ".ico", ".txt", ".woff", ".woff2"
+        ".ico", ".txt", ".woff", ".woff2", ".webmanifest", ".json"
     };
     private static final String[] MIME = {
         "text/html; charset=UTF-8", "text/html; charset=UTF-8",
         "text/css; charset=UTF-8", "text/javascript; charset=UTF-8",
         "image/svg+xml", "image/png", "image/jpeg", "image/jpeg",
         "image/x-icon", "text/plain; charset=UTF-8",
-        "font/woff", "font/woff2"
+        "font/woff", "font/woff2", "application/manifest+json",
+        "application/json; charset=UTF-8"
     };
     // Any file type not listed above falls back to this type.
     private static final String DEFAULT_TYPE = "application/octet-stream";

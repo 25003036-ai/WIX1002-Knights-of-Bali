@@ -78,14 +78,22 @@ WHAT THE APP DOES
    and for organizers: create an event (pick the meeting point on the map,
    set 0-200 points per volunteer), change an event's points, mark it
    complete (every volunteer who joined is paid once), impact report.
+   Events show as poster tickets: the event name first, a larger ticket
+   on hover, and every detail in a pop-up on click. Hover a ticket (or
+   on a phone the heart is always shown) to save it with the heart; the
+   Favorites filter lists saved events (data/favorites.txt, this computer
+   only). Organizers can add, change or remove a cover poster.
 
 9. Profile: level, tier (Canang, Penjor, Subak, Barong, Naga Basuki) with
    its planned partner reward, badges, recent events, and a profile picture
    (upload or remove; stored on the server and shown in the top bar and on
-   the leaderboard).
+   the leaderboard). The tier shows as one of five badge pictures, and the
+   daily streak card shows the 🔥 days: the first trash log of each day
+   (Bali time) lights it, and that day's points are multiplied by the
+   streak (x2 on day 2, up to x5). Miss a day and it starts again at 1.
 
-10. Leaderboard: every volunteer ranked by points, with avatar, role, tier,
-    level and badge.
+10. Leaderboard: a podium for the top three, then every volunteer ranked
+    by points, with avatar, role, tier badge, level and badge.
 
 Every button answers a click with a ripple; the Report trash button and the
 Next clean-up banner have a gentle animation (switched off when the
@@ -138,6 +146,34 @@ says so. If the Java backend is not running, the app shows:
 ...and never crashes.
 
 -----------------------------------------------------------------------
+INSTALL ON A PHONE (PWA) AND USE IT OFFLINE
+-----------------------------------------------------------------------
+The web app is installable (manifest.webmanifest + service worker sw.js).
+After one visit it keeps the app shell and the last events, leaderboard,
+map spots, tiers and profile in the browser's cache, so it still opens
+and shows that data with no connection (a "You're offline" note
+appears; any action that changes data needs Java again).
+
+Browsers only install apps and run service workers on HTTPS (or on
+localhost on the same computer). For judges' phones at the demo, put the
+local server behind a free Cloudflare quick tunnel:
+
+   brew install cloudflared            (macOS; Windows: winget install
+                                        --id Cloudflare.cloudflared)
+   java -cp backend/out Main           (as usual, in its own window)
+   cloudflared tunnel --url http://localhost:8080
+
+cloudflared prints an https://<random-words>.trycloudflare.com address.
+Open it on the phone, then:
+   - Android Chrome: avatar menu -> "Install the app" (or the browser's
+     "Install app" banner).
+   - iPhone Safari: Share -> "Add to Home Screen".
+The address changes every time the tunnel starts, and it is public while
+it runs: stop it (Ctrl+C) after the demo. Signing in through the tunnel
+uses the normal token rules (the server is still bound to localhost, so
+the userId= shortcut stays local-only).
+
+-----------------------------------------------------------------------
 THE SCREENS AND THE ENDPOINTS THEY CALL (full list: API_CONTRACT.md)
 -----------------------------------------------------------------------
 Welcome / Sign in / Create account (js/app.js)
@@ -161,23 +197,29 @@ Events (js/events.js)
    Join                        -> GET  /api/joinEvent
    Create / points / complete  -> GET  /api/createEvent, /api/setEventPoints,
                                        /api/completeEvent
-   Log trash                   -> GET  /api/logTrash
+   Log trash (+ streak)        -> GET  /api/logTrash
+   Favorites (heart, filter)   -> GET  /api/favoriteEvent, /api/favorites
+   Cover poster (organizer)    -> POST /api/photo, then /api/createEvent
+                                       poster= or /api/setEventPoster
    Impact report (organizer)   -> GET  /api/report
 
 Profile and Leaderboard (js/eco.js, js/profile.js)
-   Level, tier, badges         -> GET  /api/login (echoed), GET /api/tiers
+   Level, tier, badges, streak -> GET  /api/me, GET /api/tiers
    Profile picture             -> POST /api/photo, then GET /api/setAvatar
    Leaderboard                 -> GET  /api/leaderboard
 
 -----------------------------------------------------------------------
 DATA FILES (data/, gitignored, created on first save)
 -----------------------------------------------------------------------
-- users.txt: ROLE|UserID|Name|Points|Level|Salt|Hash|AvatarPhoto.
-  Older 5-field and 7-field lines still load (no password / no picture).
+- users.txt: ROLE|UserID|Name|Points|Level|Salt|Hash|AvatarPhoto|
+  StreakDays|LastStreakDate. Older 5-, 7- and 8-field lines still load
+  (no password / no picture / no streak).
 - spots.txt: BIN lines 8 fields, DIRTY lines 9 fields, with |lat|lng last.
   Old 6/7-field files still load; coordinates become 0|0 = unknown.
 - events.txt: |lat|lng appended after the participant list, so MaxCap
-  stays index 4 and Count index 5.
+  stays index 4 and Count index 5; then |Points|OrganizerID|Status|Poster
+  (13 fields, Poster NONE when there is none).
+- favorites.txt: UserID|EventID, one saved event per line.
 - Photos (reports, proof photos and profile pictures) live in data/photos/
   under generated names and are served by /api/photo.
 - ai_log.txt: every AI call and its answer.
@@ -254,7 +296,8 @@ VERIFY BEFORE DEMO
    should open the map again via the saved token), sign in as a GOV in a
    private window and mark the spot cleaned with a photo, then check it left
    the map. Switch the language to each of the four and look at every tab.
-   Upload a profile picture. Restart the Java backend while signed in and
+   Upload a profile picture. Log trash and check the 🔥 streak card; save
+   an event with the heart and open the Favorites filter. Restart the Java backend while signed in and
    try any action: the "session expired" sign-out is intended (sessions are
    memory-only).
 3. Widths: check a phone (< 600 px), a tablet and a desktop window.

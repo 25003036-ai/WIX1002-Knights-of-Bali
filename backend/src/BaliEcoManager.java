@@ -109,6 +109,13 @@ public class BaliEcoManager {
         return sync != null && sync.hasSubakColumns();
     }
 
+    // True once the cloud also has the streak and poster columns
+    // (users.streak_days / last_streak_date, events.poster_photo - the
+    // second part of migration-subak.sql).
+    private boolean cloudHasStreakColumns() {
+        return sync != null && sync.hasStreakColumns();
+    }
+
     // Cloud photo download used by readSpotPhoto when the local copy is
     // missing (null when the sync layer is off or the object is absent).
     byte[] downloadCloudPhoto(String fileName) {
@@ -269,6 +276,20 @@ public class BaliEcoManager {
     public void mergeRemoteUser(String userId, String role, String name, int points,
             String passwordSalt, String passwordHash, String remoteAvatar,
             java.time.Instant updatedAt) {
+        mergeRemoteUser(userId, role, name, points, passwordSalt, passwordHash,
+                remoteAvatar, "", "", updatedAt);
+    }
+
+    // remoteStreakDays / remoteStreakDate: the cloud streak_days and
+    // last_streak_date ("NONE" = never), "" when unknown - same rule as
+    // the avatar: unknown never overwrites the local streak.
+    public void mergeRemoteUser(String userId, String role, String name, int points,
+            String passwordSalt, String passwordHash, String remoteAvatar,
+            String remoteStreakDays, String remoteStreakDate,
+            java.time.Instant updatedAt) {
+        String streakDays = remoteStreakDays == null ? "" : remoteStreakDays.trim();
+        String streakDate = remoteStreakDate == null ? "" : remoteStreakDate.trim();
+        boolean streakKnown = !streakDays.isEmpty() && !streakDate.isEmpty();
         String avatar = remoteAvatar == null ? "" : remoteAvatar.trim();
         boolean avatarKnown = !avatar.isEmpty();
         String avatarValue = "NONE".equals(avatar) ? "" : avatar;
@@ -276,9 +297,8 @@ public class BaliEcoManager {
         if (local != null && !local.getUpdatedAt().isBefore(updatedAt)) {
             if (local.getUpdatedAt().isAfter(updatedAt)) {
                 queueRowForPush("users", userId, userRowJson(local));
-            } else if (!avatarKnown && cloudHasSubakColumns()
-                    && !local.getAvatarPhoto().isEmpty()) {
-                // the cloud row predates the column: give it our picture
+            } else if (cloudLacksUserValues(local, avatarKnown, streakKnown)) {
+                // the cloud row predates the columns: give it our values
                 recordChange("users", userId, userRowJson(local), "");
             }
             return;                                  // local wins or equal
@@ -292,6 +312,9 @@ public class BaliEcoManager {
             if (avatarKnown) {
                 created.setAvatarPhoto(avatarValue);
             }
+            if (streakKnown) {
+                applyRemoteStreak(created, streakDays, streakDate);
+            }
             created.setUpdatedAt(updatedAt);
             addLoadedUser(created);
             return;
@@ -303,10 +326,32 @@ public class BaliEcoManager {
         if (avatarKnown) {
             local.setAvatarPhoto(avatarValue);
         }
+        if (streakKnown) {
+            applyRemoteStreak(local, streakDays, streakDate);
+        }
         local.setUpdatedAt(updatedAt);
-        if (!avatarKnown && cloudHasSubakColumns() && !local.getAvatarPhoto().isEmpty()) {
+        if (cloudLacksUserValues(local, avatarKnown, streakKnown)) {
             recordChange("users", userId, userRowJson(local), "");
         }
+    }
+
+    // True when the cloud row has no value for a column we can fill.
+    private boolean cloudLacksUserValues(User local, boolean avatarKnown, boolean streakKnown) {
+        boolean avatarMissing = !avatarKnown && cloudHasSubakColumns()
+                && !local.getAvatarPhoto().isEmpty();
+        boolean streakMissing = !streakKnown && cloudHasStreakColumns()
+                && local.getStreakDays() > 0;
+        return avatarMissing || streakMissing;
+    }
+
+    private void applyRemoteStreak(User user, String days, String date) {
+        int count = 0;
+        try {
+            count = Integer.parseInt(days);
+        } catch (NumberFormatException e) {
+            return;                                  // bad cloud value: keep ours
+        }
+        user.setStreak(count, "NONE".equals(date) ? "" : date);
     }
 
     // Same merge for spots (BIN and DIRTY in one method; unused columns
@@ -390,6 +435,17 @@ public class BaliEcoManager {
             String date, int maxCap, String participantsCsv,
             double lat, double lng, String remoteReward, String remoteOrganizer,
             String remoteStatus, java.time.Instant updatedAt) {
+        mergeRemoteEvent(eventId, title, category, date, maxCap, participantsCsv,
+                lat, lng, remoteReward, remoteOrganizer, remoteStatus, "", updatedAt);
+    }
+
+    // remotePoster: the cloud poster_photo, "NONE" for none, "" unknown.
+    public void mergeRemoteEvent(String eventId, String title, String category,
+            String date, int maxCap, String participantsCsv,
+            double lat, double lng, String remoteReward, String remoteOrganizer,
+            String remoteStatus, String remotePoster, java.time.Instant updatedAt) {
+        String poster = remotePoster == null ? "" : remotePoster.trim();
+        boolean posterKnown = !poster.isEmpty();
         String reward = remoteReward == null ? "" : remoteReward.trim();
         String organizer = remoteOrganizer == null ? "" : remoteOrganizer.trim();
         String status = remoteStatus == null ? "" : remoteStatus.trim();
@@ -401,7 +457,7 @@ public class BaliEcoManager {
         if (local != null && !local.getUpdatedAt().isBefore(updatedAt)) {
             if (local.getUpdatedAt().isAfter(updatedAt)) {
                 queueRowForPush("events", eventId, eventRowJson(local));
-            } else if (!subakKnown && cloudHasSubakColumns() && hasSubakData(local)) {
+            } else if (cloudLacksEventValues(local, subakKnown, posterKnown)) {
                 // the cloud row predates the columns: give it our values
                 recordChange("events", eventId, eventRowJson(local), "");
             }
@@ -412,6 +468,9 @@ public class BaliEcoManager {
                     date, maxCap, lat, lng);
             applyParticipantsCsv(created, participantsCsv);
             applySubakEventFields(created, reward, organizer, status);
+            if (posterKnown) {
+                created.setPosterPhoto(poster);
+            }
             created.setUpdatedAt(updatedAt);
             addLoadedEvent(created);
             return;
@@ -426,10 +485,21 @@ public class BaliEcoManager {
         local.clearParticipants();
         applyParticipantsCsv(local, participantsCsv);
         applySubakEventFields(local, reward, organizer, status);
+        if (posterKnown) {
+            local.setPosterPhoto(poster);
+        }
         local.setUpdatedAt(updatedAt);
-        if (!subakKnown && cloudHasSubakColumns() && hasSubakData(local)) {
+        if (cloudLacksEventValues(local, subakKnown, posterKnown)) {
             recordChange("events", eventId, eventRowJson(local), "");
         }
+    }
+
+    private boolean cloudLacksEventValues(CleanupEvent local, boolean subakKnown,
+            boolean posterKnown) {
+        boolean subakMissing = !subakKnown && cloudHasSubakColumns() && hasSubakData(local);
+        boolean posterMissing = !posterKnown && cloudHasStreakColumns()
+                && !local.getPosterPhoto().isEmpty();
+        return subakMissing || posterMissing;
     }
 
     // Applies the known Subak event fields ("" = unknown, left alone).
@@ -518,6 +588,11 @@ public class BaliEcoManager {
             String avatar = u.getAvatarPhoto().isEmpty() ? "NONE" : u.getAvatarPhoto();
             json = withField(json, "avatar_photo", SupabaseClient.jsonString(avatar));
         }
+        if (cloudHasStreakColumns()) {
+            json = withField(json, "streak_days", SupabaseClient.jsonNumber(u.getStreakDays()));
+            String date = u.getLastStreakDate().isEmpty() ? "NONE" : u.getLastStreakDate();
+            json = withField(json, "last_streak_date", SupabaseClient.jsonString(date));
+        }
         return withUpdatedAt(json, u.getUpdatedAt());
     }
 
@@ -557,6 +632,10 @@ public class BaliEcoManager {
             json = withField(json, "organizer_id", SupabaseClient.jsonString(organizer));
             json = withField(json, "status",
                     SupabaseClient.jsonString(e.isCompleted() ? "COMPLETED" : "OPEN"));
+        }
+        if (cloudHasStreakColumns()) {
+            String poster = e.getPosterPhoto().isEmpty() ? "NONE" : e.getPosterPhoto();
+            json = withField(json, "poster_photo", SupabaseClient.jsonString(poster));
         }
         return withUpdatedAt(json, e.getUpdatedAt());
     }
@@ -1045,10 +1124,10 @@ public class BaliEcoManager {
         // only; calculateBonusPoints returns 0 for every other role).
         User reporter = findUserById(spot.getReportedByUserId());
         if (reporter != null) {
-            reporter.addPoints(reporter.calculateBonusPoints("REPORT_VERIFIED"));
+            awardPoints(reporter, reporter.calculateBonusPoints("REPORT_VERIFIED"));
         }
         // +30 VERIFY_CLEANUP for the Gov verifier.
-        verifier.addPoints(verifier.calculateBonusPoints("VERIFY_CLEANUP"));
+        awardPoints(verifier, verifier.calculateBonusPoints("VERIFY_CLEANUP"));
         fileManager.saveSpots(this);
         fileManager.saveUsers(this);
         recordChange("spots", spot.getSpotId(), spotRowJson(spot),
@@ -1110,12 +1189,26 @@ public class BaliEcoManager {
     public CleanupEvent createEvent(String userId, String title, String category,
             String date, int maxCap, double latitude, double longitude, int rewardPoints)
             throws UnauthorizedAccessException {
+        return createEvent(userId, title, category, date, maxCap, latitude, longitude,
+                rewardPoints, "");
+    }
+
+    // Poster overload: posterPhoto is a photo the organizer uploaded
+    // through POST /api/photo ("" = none). Someone else's photo returns
+    // null like any other bad input.
+    public CleanupEvent createEvent(String userId, String title, String category,
+            String date, int maxCap, double latitude, double longitude, int rewardPoints,
+            String posterPhoto) throws UnauthorizedAccessException {
         if (rewardPoints < 0 || rewardPoints > MAX_EVENT_POINTS) {
             return null;
         }
         User user = findUserById(userId);
         if (user == null || !user.canCreateEvent()) {
             throw new UnauthorizedAccessException("Only Organizers can create events");
+        }
+        String poster = posterPhoto == null ? "" : posterPhoto.trim();
+        if (!poster.isEmpty() && !isOwnPhoto(user, poster)) {
+            return null;
         }
         String safeTitle = title == null ? "" : title.trim();
         String safeCategory = category == null ? "" : category.trim();
@@ -1131,10 +1224,11 @@ public class BaliEcoManager {
                 safeDate, maxCap, latitude, longitude);
         event.setRewardPoints(rewardPoints);
         event.setOrganizerId(user.getUserId());
+        event.setPosterPhoto(poster);
         events[eventCount] = event;
         eventCount++;
         // +50 HOST_EVENT, awarded only to Organizers.
-        user.addPoints(user.calculateBonusPoints("HOST_EVENT"));
+        awardPoints(user, user.calculateBonusPoints("HOST_EVENT"));
         fileManager.saveEvents(this);
         fileManager.saveUsers(this);
         recordChange("events", event.getEventId(), eventRowJson(event), "");
@@ -1166,7 +1260,7 @@ public class BaliEcoManager {
         }
         event.addParticipant(userId);
         // +20 JOIN_EVENT, awarded only to TouristVolunteers.
-        user.addPoints(user.calculateBonusPoints("JOIN_EVENT"));
+        awardPoints(user, user.calculateBonusPoints("JOIN_EVENT"));
         fileManager.saveEvents(this);
         fileManager.saveUsers(this);
         recordChange("events", event.getEventId(), eventRowJson(event), "");
@@ -1225,7 +1319,7 @@ public class BaliEcoManager {
         for (int i = 0; i < event.getParticipantCount(); i++) {
             User participant = findUserById(event.getParticipantAt(i));
             if (participant != null) {
-                participant.addPoints(event.getRewardPoints());
+                awardPoints(participant, event.getRewardPoints());
                 paid++;
             }
         }
@@ -1255,9 +1349,11 @@ public class BaliEcoManager {
 
     // ---------- trash logs ----------
 
-    // Returns "points|Level X|Badge", or null when the user is missing
-    // (caller maps to ERROR|NotFound). Throws InvalidTrashInputException for
-    // weightKg <= 0.0 or > 500.0. Base points = (int)(weightKg * 10).
+    // Returns "points|Level X|Badge|StreakDays|Multiplier", or null when the
+    // user is missing (caller maps to ERROR|NotFound). Throws
+    // InvalidTrashInputException for weightKg <= 0.0 or > 500.0.
+    // Base points = (int)(weightKg * 10). The day's first log lights the
+    // streak, then the points are multiplied (x streak, max x5).
     public String logTrash(String userId, String eventId, String type, double weightKg)
             throws InvalidTrashInputException {
         if (weightKg <= 0.0 || weightKg > 500.0) {
@@ -1274,8 +1370,8 @@ public class BaliEcoManager {
                     + MAX_LOGS + "); cannot log trash for " + userId);
         }
         String safeType = type == null || type.trim().isEmpty() ? "General" : type.trim();
-        int points = (int) (weightKg * 10);
-        user.addPoints(points);
+        user.lightStreak(today(), yesterday());
+        int points = awardPoints(user, (int) (weightKg * 10));
         TrashLog log = new TrashLog(nextLogId(), userId, eventId, safeType, weightKg, points);
         logs[logCount] = log;
         logCount++;
@@ -1283,7 +1379,50 @@ public class BaliEcoManager {
         fileManager.saveUsers(this);
         recordChange("trash_logs", log.getLogId(), logRowJson(log), "");
         recordChange("users", user.getUserId(), userRowJson(user), "");
-        return points + "|Level " + user.getLevel() + "|" + user.getBadgeName();
+        return points + "|Level " + user.getLevel() + "|" + user.getBadgeName()
+                + "|" + user.getStreakDays() + "|" + user.getPointsMultiplier(today());
+    }
+
+    // ---------- daily streak ----------
+
+    // Streak days follow Bali / Malaysia time (UTC+8) so "today" is the same
+    // for every volunteer, whatever the server's own time zone is.
+    private static final java.time.ZoneOffset STREAK_ZONE = java.time.ZoneOffset.ofHours(8);
+    private String fixedToday = null;     // test hook: pretend today is this date
+
+    // SmokeTest only: pins "today" (yyyy-MM-dd) so a streak over several
+    // days can be checked; null goes back to the real clock.
+    public void setTodayForTest(String isoDate) {
+        fixedToday = isoDate;
+    }
+
+    private java.time.LocalDate todayDate() {
+        if (fixedToday != null) {
+            return java.time.LocalDate.parse(fixedToday);
+        }
+        return java.time.LocalDate.now(STREAK_ZONE);
+    }
+
+    String today() { return todayDate().toString(); }
+    String yesterday() { return todayDate().minusDays(1).toString(); }
+
+    // Every point award goes through here so the day's streak multiplier
+    // applies to all of them (trash logs, joins, hosting, verified
+    // reports, completed events). Returns the points actually given.
+    private int awardPoints(User user, int basePoints) {
+        int points = basePoints * user.getPointsMultiplier(today());
+        user.addPoints(points);
+        return points;
+    }
+
+    // Streak as the profile shows it: "StreakDays|Multiplier|LitToday".
+    // StreakDays is 0 once a day was missed; Multiplier is today's (x1
+    // until today's first trash log); LitToday is YES or NO.
+    public String getStreakText(User user) {
+        String today = today();
+        return user.getCurrentStreak(today, yesterday()) + "|"
+                + user.getPointsMultiplier(today) + "|"
+                + (user.isStreakLitOn(today) ? "YES" : "NO");
     }
 
     // ---------- proof photos (local store + optional cloud upload) ----------
@@ -1342,6 +1481,113 @@ public class BaliEcoManager {
         fileManager.saveUsers(this);
         recordChange("users", user.getUserId(), userRowJson(user), "");
         return true;
+    }
+
+    // ---------- event posters ----------
+
+    // Sets (or clears, with "") an event's cover poster. Only the event's
+    // organizer may, and the photo must be one they uploaded through
+    // POST /api/photo (file name starts with their user ID). Returns null
+    // on success, or the error message.
+    public String setEventPoster(String userId, String eventId, String photoName)
+            throws UnauthorizedAccessException {
+        User user = findUserById(userId);
+        CleanupEvent event = findEventById(eventId);
+        if (user == null || event == null) {
+            return "Event not found";
+        }
+        if (!user.canCreateEvent() || !event.isManagedBy(user.getUserId())) {
+            throw new UnauthorizedAccessException(
+                    "Only this event's organizer can change its poster");
+        }
+        String name = photoName == null ? "" : photoName.trim();
+        if (!name.isEmpty() && !isOwnPhoto(user, name)) {
+            return "That photo is not one of your uploads";
+        }
+        event.setPosterPhoto(name);
+        fileManager.saveEvents(this);
+        recordChange("events", event.getEventId(), eventRowJson(event), "");
+        return null;
+    }
+
+    private boolean isOwnPhoto(User user, String name) {
+        return name.startsWith(user.getUserId() + "_") && fileManager.hasPhoto(name)
+                && name.indexOf('|') < 0;
+    }
+
+    // ---------- favorite events ----------
+    // Plain parallel arrays (no collections): favUsers[i] liked favEvents[i].
+    // Saved to data/favorites.txt; stays on this computer (not synced).
+    private static final int MAX_FAVORITES = 1000;
+    private String[] favUsers = new String[MAX_FAVORITES];
+    private String[] favEvents = new String[MAX_FAVORITES];
+    private int favoriteCount = 0;
+
+    public int getFavoriteCount() { return favoriteCount; }
+    public String getFavoriteLineAt(int i) { return favUsers[i] + "|" + favEvents[i]; }
+
+    // FileManager calls this for each line of favorites.txt.
+    public void addLoadedFavorite(String userId, String eventId) {
+        if (userId == null || eventId == null || userId.trim().isEmpty()
+                || eventId.trim().isEmpty() || favoriteCount >= MAX_FAVORITES) {
+            return;
+        }
+        if (findFavorite(userId.trim(), eventId.trim()) >= 0) {
+            return;
+        }
+        favUsers[favoriteCount] = userId.trim();
+        favEvents[favoriteCount] = eventId.trim();
+        favoriteCount++;
+    }
+
+    private int findFavorite(String userId, String eventId) {
+        for (int i = 0; i < favoriteCount; i++) {
+            if (favUsers[i].equalsIgnoreCase(userId) && favEvents[i].equalsIgnoreCase(eventId)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    // Adds or removes one favorite. Returns "ADDED" / "REMOVED", or null
+    // when the event does not exist.
+    public String setFavorite(String userId, String eventId, boolean on) {
+        CleanupEvent event = findEventById(eventId);
+        if (event == null || findUserById(userId) == null) {
+            return null;
+        }
+        int at = findFavorite(userId, event.getEventId());
+        if (on && at < 0) {
+            if (favoriteCount >= MAX_FAVORITES) {
+                throw new IllegalStateException("Favorite storage is full ("
+                        + MAX_FAVORITES + ")");
+            }
+            favUsers[favoriteCount] = userId;
+            favEvents[favoriteCount] = event.getEventId();
+            favoriteCount++;
+            fileManager.saveFavorites(this);
+        } else if (!on && at >= 0) {
+            for (int i = at; i < favoriteCount - 1; i++) {   // left-shift
+                favUsers[i] = favUsers[i + 1];
+                favEvents[i] = favEvents[i + 1];
+            }
+            favoriteCount--;
+            favUsers[favoriteCount] = null;
+            favEvents[favoriteCount] = null;
+            fileManager.saveFavorites(this);
+        }
+        return on ? "ADDED" : "REMOVED";
+    }
+
+    // This user's favorite event IDs as "E001,E003", or "NONE".
+    public String getFavoritesCsv(String userId) {
+        String result = "";
+        for (int i = 0; i < favoriteCount; i++) {
+            if (favUsers[i].equalsIgnoreCase(userId)) {
+                result += (result.isEmpty() ? "" : ",") + favEvents[i];
+            }
+        }
+        return result.isEmpty() ? "NONE" : result;
     }
 
     // ---------- summary report ----------

@@ -77,8 +77,10 @@ frontend/web/
   css/app.css     design tokens (palette, fonts, pixel notches), top bar,
                   tab bar, buttons, forms, sheets, scroll banners
   css/map.css     pixel island, real map, pins, preview card
-  css/events.css  event cards, organizer controls, trash log
-  css/eco.css     profile, tiers, badges, leaderboard, sort (AI)
+  css/events.css  event poster tickets, details dialog, favorites,
+                  organizer controls, trash log
+  css/eco.css     profile (streak, tier badge), tiers, badges,
+                  leaderboard podium, sort (AI)
   js/api.js       the only file that talks to Java
   js/app.js       router, session, avatar menu (user ID, switch, log out)
   js/pixel.js     pixel avatars by role, event scenes by category (SVG)
@@ -86,6 +88,12 @@ frontend/web/
                   hover/tap preview card
   js/report.js, gov.js, events.js, eco.js (profile + leaderboard),
   ai.js (sort), profile.js (identity re-check)
+  js/pwa.js       service-worker registration, Install button, offline note
+  sw.js           service worker: cached app shell + last read-only data
+  manifest.webmanifest  installable-app name, colours and icons
+  assets/badges/  the five tier badge pictures (tier-1.svg ... tier-5.svg)
+  assets/icons/   app icons for phones (192, 512, apple-touch-icon)
+  assets/profile-terraces.svg  rice-terrace backdrop of the profile page
   assets/pixel/   the team's pixel art (map, regencies, borders, icons)
   assets/leaflet/ vendored Leaflet 1.9.4 (map tiles come from
                   OpenStreetMap, so the real map needs internet)

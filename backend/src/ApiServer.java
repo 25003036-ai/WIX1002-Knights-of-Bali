@@ -198,6 +198,7 @@ public class ApiServer {
     private String route(String path, String query) {
         if (path.equals("/api/login"))        return login(query);
         if (path.equals("/api/register"))     return register(query);
+        if (path.equals("/api/me"))           return me(query);
         if (path.equals("/api/leaderboard"))  return listOrEmpty(manager.getLeaderboard());
         if (path.equals("/api/spots"))        return listOrEmpty(manager.getAllSpotsText());
         if (path.equals("/api/addBin"))       return addBin(query);
@@ -214,6 +215,9 @@ public class ApiServer {
         if (path.equals("/api/completeEvent")) return completeEvent(query);
         if (path.equals("/api/tiers"))        return listOrEmpty(manager.getTiersText());
         if (path.equals("/api/setAvatar"))    return setAvatar(query);
+        if (path.equals("/api/setEventPoster")) return setEventPoster(query);
+        if (path.equals("/api/favoriteEvent")) return favoriteEvent(query);
+        if (path.equals("/api/favorites"))    return favorites(query);
         if (path.equals("/api/syncStatus"))   return syncStatus();
         if (path.equals("/api/supabaseConfig")) return supabaseConfig();
         return error("NotFound", "Unknown endpoint " + path);
@@ -292,10 +296,32 @@ public class ApiServer {
         if (token == null) {
             return error("ServerError", "Could not create a session");
         }
+        return profileReply(user, token);
+    }
+
+    // The profile line shared by login and me:
+    // OK|ROLE|UserID|Name|Points|Level|Badge|Token|TierNumber|TierName|Avatar
+    //   |StreakDays|Multiplier|LitToday
+    private String profileReply(User user, String token) {
         return "OK|" + user.getRole() + "|" + user.getUserId() + "|" + user.getName()
                 + "|" + user.getPoints() + "|" + user.getLevel() + "|" + user.getBadgeName()
                 + "|" + token + "|" + user.getTierNumber() + "|" + user.getTierName()
-                + "|" + user.getAvatarPhoto();
+                + "|" + user.getAvatarPhoto() + "|" + manager.getStreakText(user);
+    }
+
+    // GET /api/me?token=...  -> the same profile line as login, for the
+    // signed-in user (re-reads points, tier and streak without a password,
+    // e.g. after "remember me" restored the session).
+    private String me(String query) {
+        String userId = resolveUser(query);
+        if (userId == null) {
+            return error("UnauthorizedAccessException", SESSION_REQUIRED);
+        }
+        User user = manager.findUserById(userId);
+        if (user == null) {
+            return error("NotFound", "User not found");
+        }
+        return profileReply(user, param(query, "token"));
     }
 
     // GET /api/setAvatar?token=...&photo=U001_1732000123.jpg  -> OK|Avatar updated
@@ -311,6 +337,50 @@ public class ApiServer {
             return error("InvalidInput", "That photo is not one of your uploads");
         }
         return photo.isEmpty() ? "OK|Avatar removed" : "OK|Avatar updated";
+    }
+
+    // GET /api/setEventPoster?token=...&eventId=E001&photo=U002_1732000123.jpg
+    // -> OK|Poster updated. photo= blank removes the poster. Only the
+    // event's organizer may, with a photo they uploaded via POST /api/photo.
+    private String setEventPoster(String query) {
+        String userId = resolveUser(query);
+        if (userId == null) {
+            return error("UnauthorizedAccessException", SESSION_REQUIRED);
+        }
+        String photo = param(query, "photo");
+        try {
+            String problem = manager.setEventPoster(userId, id(query, "eventId"), photo);
+            if (problem != null) {
+                return error(problem.startsWith("Event") ? "NotFound" : "InvalidInput", problem);
+            }
+            return photo.isEmpty() ? "OK|Poster removed" : "OK|Poster updated";
+        } catch (UnauthorizedAccessException e) {
+            return error("UnauthorizedAccessException", e.getMessage());
+        }
+    }
+
+    // GET /api/favoriteEvent?token=...&eventId=E001&on=true  -> OK|ADDED
+    // on=false removes it -> OK|REMOVED. Saved in data/favorites.txt.
+    private String favoriteEvent(String query) {
+        String userId = resolveUser(query);
+        if (userId == null) {
+            return error("UnauthorizedAccessException", SESSION_REQUIRED);
+        }
+        boolean on = !"false".equalsIgnoreCase(param(query, "on"));
+        String result = manager.setFavorite(userId, id(query, "eventId"), on);
+        if (result == null) {
+            return error("NotFound", "Event not found");
+        }
+        return "OK|" + result;
+    }
+
+    // GET /api/favorites?token=...  -> OK|E001,E003  (OK|NONE when none)
+    private String favorites(String query) {
+        String userId = resolveUser(query);
+        if (userId == null) {
+            return error("UnauthorizedAccessException", SESSION_REQUIRED);
+        }
+        return "OK|" + manager.getFavoritesCsv(userId);
     }
 
     // POST /api/logout?token=...  -> OK|Logged out
@@ -416,7 +486,7 @@ public class ApiServer {
         }
     }
 
-    // GET /api/createEvent?token=...&title=...&category=...&date=...&maxCap=20
+    // GET /api/createEvent?token=...&title=...&category=...&date=...&maxCap=20[&poster=U002_123.jpg]
     private String createEvent(String query) {
         String userId = resolveUser(query);
         if (userId == null) {
@@ -441,9 +511,12 @@ public class ApiServer {
             CleanupEvent event = manager.createEvent(userId,
                     param(query, "title"), param(query, "category"),
                     param(query, "date"), maxCap,
-                    coord(query, "lat"), coord(query, "lng"), points);
+                    coord(query, "lat"), coord(query, "lng"), points,
+                    param(query, "poster"));
             if (event == null) {
-                return error("InvalidInput", "Title, category and date are required");
+                return error("InvalidInput", param(query, "poster").isEmpty()
+                        ? "Title, category and date are required"
+                        : "Title, category and date are required, and the poster must be your own upload");
             }
             return "OK|" + event.getEventId() + "|Event created";
         } catch (UnauthorizedAccessException e) {
@@ -563,7 +636,7 @@ public class ApiServer {
             if (result == null) {
                 return error("NotFound", "User not found");
             }
-            return "OK|" + result;   // OK|45|Level 2|Beach Guardian
+            return "OK|" + result;   // OK|45|Level 2|Beach Guardian|3|3 (streak, multiplier)
         } catch (InvalidTrashInputException e) {
             return error("InvalidTrashInputException", e.getMessage());
         }

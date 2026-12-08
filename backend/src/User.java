@@ -24,6 +24,16 @@ public abstract class User {
     // through POST /api/photo), or "" for the default pixel avatar.
     private String avatarPhoto;
 
+    // Daily streak (fields 9-10): how many days in a row this user has
+    // logged trash, and the last such day as "yyyy-MM-dd" ("" = never).
+    // The manager passes today's date in, so this class never reads a clock.
+    private int streakDays;
+    private String lastStreakDate;
+
+    // Points earned on a streak day are multiplied by the streak length,
+    // up to this cap (day 5 and beyond = x5).
+    public static final int MAX_STREAK_MULTIPLIER = 5;
+
     // Parameterised constructor with the "this" keyword (WIX1002 Ch.8).
     // Level is derived immediately from the starting points. Used by the
     // four subclasses and by registration: a brand-new user has no stored
@@ -36,6 +46,8 @@ public abstract class User {
         this.passwordSalt = "";
         this.passwordHash = "";
         this.avatarPhoto = "";
+        this.streakDays = 0;
+        this.lastStreakDate = "";
     }
 
     // Overloaded constructor (WIX1002 Ch.8: constructor overloading) so
@@ -76,6 +88,70 @@ public abstract class User {
             value = "";
         }
         this.avatarPhoto = value;
+    }
+
+    // ---- Daily streak ----
+    public int getStreakDays() { return streakDays; }
+    public String getLastStreakDate() { return lastStreakDate; }
+
+    // Stores a saved or synced streak. A negative count becomes 0 and a
+    // date that is not yyyy-MM-dd becomes "" so users.txt stays clean.
+    public void setStreak(int days, String lastDate) {
+        String date = lastDate == null ? "" : lastDate.trim();
+        if (!isIsoDate(date)) {
+            date = "";
+        }
+        this.streakDays = date.isEmpty() ? 0 : Math.max(0, days);
+        this.lastStreakDate = date;
+    }
+
+    // Streak as seen today: still alive when the last trash day was today
+    // or yesterday, otherwise broken (0).
+    public int getCurrentStreak(String today, String yesterday) {
+        if (lastStreakDate.equals(today) || lastStreakDate.equals(yesterday)) {
+            return streakDays;
+        }
+        return 0;
+    }
+
+    public boolean isStreakLitOn(String today) {
+        return lastStreakDate.equals(today) && streakDays > 0;
+    }
+
+    // Multiplier for points earned today: the streak length (capped) once
+    // today's fire is lit by a trash log, otherwise x1.
+    public int getPointsMultiplier(String today) {
+        if (!isStreakLitOn(today)) {
+            return 1;
+        }
+        return Math.min(streakDays, MAX_STREAK_MULTIPLIER);
+    }
+
+    // Called on every trash log. The first log of a day lights that day's
+    // fire: +1 if yesterday was lit, otherwise the streak restarts at 1.
+    // Later logs on the same day change nothing.
+    public void lightStreak(String today, String yesterday) {
+        if (lastStreakDate.equals(today)) {
+            return;
+        }
+        if (lastStreakDate.equals(yesterday)) {
+            streakDays = streakDays + 1;
+        } else {
+            streakDays = 1;
+        }
+        lastStreakDate = today;
+    }
+
+    private static boolean isIsoDate(String text) {
+        if (text.length() != 10 || text.charAt(4) != '-' || text.charAt(7) != '-') {
+            return false;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            if (i != 4 && i != 7 && !Character.isDigit(text.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public String getPasswordSalt() { return passwordSalt; }
@@ -177,9 +253,12 @@ public abstract class User {
     // split("\\|", -1) parser can always rely on the width.
     // Field 8 (avatar photo file name, "" for none) was added for the
     // profile picture; 5- and 7-field lines from older files still load.
+    // Fields 9-10 (streak days, last streak date) were added for the daily
+    // streak; 8-field lines load with no streak.
     public String toFileString() {
         return getRole() + "|" + userId + "|" + name + "|" + points + "|" + level
-                + "|" + passwordSalt + "|" + passwordHash + "|" + avatarPhoto;
+                + "|" + passwordSalt + "|" + passwordHash + "|" + avatarPhoto
+                + "|" + streakDays + "|" + lastStreakDate;
     }
 
     // Sync layer timestamp: when this row was last changed (cloud copy's

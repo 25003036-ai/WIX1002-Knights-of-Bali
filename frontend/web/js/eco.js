@@ -11,7 +11,12 @@
 //     /api/tiers; "next tier" is simply the next line of Java's list.
 //   * Badges light up from the badge NAME Java sent; nothing is counted.
 //   * "Recent events" filters /api/events for lines that list my user ID.
-//   * The leaderboard is /api/leaderboard in the order Java sent it.
+//   * The leaderboard is /api/leaderboard in the order Java sent it: the
+//     first three rows stand on the podium, the rest form the list.
+//   * The daily streak (days, today's multiplier, lit or not) is echoed
+//     from /api/me; the flames simply draw Java's day count.
+//   * Tier badges are pictures chosen by the tier NUMBER Java reported
+//     (assets/badges/tier-N.svg).
 
 "use strict";
 
@@ -53,6 +58,48 @@ KOB.ecoView = (function () {
 
     renderBadges(s.badge);
     renderTier();
+    renderStreak();
+  }
+
+  // ---------- daily streak ----------
+  // Java's numbers only: days in a row, today's multiplier, lit today.
+
+  var STREAK_SLOTS = 7;
+
+  function renderStreak() {
+    var s = KOB.session;
+    var days = s.streakDays || 0;
+    el.streakDays.textContent = String(days);
+    el.streakUnit.textContent = KOB.t(days === 1 ? "day in a row" : "days in a row");
+    el.streakMulti.textContent = KOB.t("×{x} today", { x: s.multiplier || 1 });
+    el.streakMulti.classList.toggle("is-boosted", (s.multiplier || 1) > 1);
+    el.streakBox.classList.toggle("is-lit", !!s.litToday);
+    el.streakBox.classList.toggle("is-cold", days === 0);
+
+    el.streakRow.textContent = "";
+    var lit = Math.min(days, STREAK_SLOTS);
+    for (var i = 0; i < STREAK_SLOTS; i++) {
+      var li = document.createElement("li");
+      var on = i < lit;
+      li.className = "streak-slot" + (on ? " is-on" : "");
+      li.textContent = on ? "🔥" : "";
+      li.style.animationDelay = (i * 60) + "ms";
+      el.streakRow.appendChild(li);
+    }
+    if (days > STREAK_SLOTS) {
+      var more = document.createElement("li");
+      more.className = "streak-more";
+      more.textContent = "+" + (days - STREAK_SLOTS);
+      el.streakRow.appendChild(more);
+    }
+
+    if (days === 0) {
+      el.streakNote.textContent = KOB.t("Log trash today to light your first 🔥. Each day in a row multiplies that day's points, up to ×5.");
+    } else if (s.litToday) {
+      el.streakNote.textContent = KOB.t("Today's 🔥 is lit. Every point you earn today counts ×{x}.", { x: s.multiplier || 1 });
+    } else {
+      el.streakNote.textContent = KOB.t("Log trash today to keep your streak alive — miss a day and it starts again.");
+    }
   }
 
   function renderBadges(current) {
@@ -88,7 +135,8 @@ KOB.ecoView = (function () {
     var s = KOB.session;
     var number = s.tierNumber || 0;
     el.tierName.textContent = s.tierName || "—";
-    el.tierEmblem.textContent = number ? String(number) : "?";
+    el.tierEmblem.src = badgeSrc(number || 1);
+    el.tierEmblem.alt = KOB.t("{tier} tier badge", { tier: s.tierName || "" });
     el.tierEmblem.className = "tier-emblem tier-" + (number || 0);
 
     var current = tiers[number - 1];
@@ -105,6 +153,14 @@ KOB.ecoView = (function () {
     tiers.forEach(function (t) {
       var li = document.createElement("li");
       if (t.number === number) { li.className = "is-current"; li.setAttribute("aria-current", "true"); }
+      if (t.number > number) { li.classList.add("is-locked"); }
+      var pic = document.createElement("img");
+      pic.className = "ladder-badge";
+      pic.src = badgeSrc(t.number);
+      pic.alt = "";
+      pic.width = 36;
+      pic.height = 36;
+      li.appendChild(pic);
       var head = document.createElement("strong");
       head.textContent = t.name;
       li.appendChild(head);
@@ -118,6 +174,21 @@ KOB.ecoView = (function () {
       li.appendChild(reward);
       el.ladder.appendChild(li);
     });
+  }
+
+  // The badge picture for a tier number (1-5) as Java reported it.
+  function badgeSrc(number) {
+    var n = Math.max(1, Math.min(5, parseInt(number, 10) || 1));
+    return "assets/badges/tier-" + n + ".svg";
+  }
+
+  // The tier number for a tier NAME on a leaderboard row (the row carries
+  // the name only); looked up in Java's own /api/tiers list.
+  function tierNumberOf(name) {
+    for (var i = 0; i < tiers.length; i++) {
+      if (tiers[i].name === name) { return tiers[i].number; }
+    }
+    return 0;
   }
 
   // /api/tiers: Tier|Name|MinLevel|MaxLevel|Meaning|Reward
@@ -199,69 +270,166 @@ KOB.ecoView = (function () {
   // ---------- leaderboard ----------
 
   // /api/leaderboard lines: Rank|Name|Role|Points|Level|Badge|Tier|Avatar
-  function renderBoard(text) {
-    el.board.textContent = "";
-    var rows = KOB.lines(text);
-    el.boardEmpty.hidden = rows.length > 0;
-
-    var mine = KOB.session.name;
-    rows.forEach(function (line) {
+  function readBoard(text) {
+    var out = [];
+    KOB.lines(text).forEach(function (line) {
       var f = line.split("|");
       if (f.length < 6) { return; }
+      out.push({ rank: parseInt(f[0], 10) || 0, name: f[1], role: f[2], points: f[3],
+        level: f[4], badge: f[5], tier: f[6] || "", avatar: f[7] || "" });
+    });
+    return out;
+  }
+
+  // Rows carry no user ID, so the signed-in volunteer is found by the
+  // name Java reported at login - the same text Java put in the row.
+  function isMe(row) { return row.name === KOB.session.name; }
+
+  function youTag() {
+    var you = document.createElement("span");
+    you.className = "board-you";
+    you.textContent = KOB.t("you");
+    return you;
+  }
+
+  // The top three on the podium, drawn 2 - 1 - 3 like a real one.
+  function renderPodium(top) {
+    el.podium.textContent = "";
+    el.podiumStage.hidden = top.length === 0;
+    var order = [top[1], top[0], top[2]];
+    order.forEach(function (row) {
+      if (!row) { return; }
       var li = document.createElement("li");
-      li.className = "board-row";
-      var rank = parseInt(f[0], 10) || 0;
-      if (rank >= 1 && rank <= 3) { li.classList.add("is-top", "top-" + rank); }
-      // Rows carry no user ID, so the signed-in volunteer is found by the
-      // name Java reported at login - the same text Java put in the row.
-      if (f[1] === mine) { li.classList.add("is-me"); }
+      li.className = "podium-spot place-" + row.rank + (isMe(row) ? " is-me" : "");
+
+      var who = document.createElement("div");
+      who.className = "podium-who";
+      if (row.rank === 1) {
+        var crown = document.createElement("span");
+        crown.className = "podium-crown";
+        crown.setAttribute("aria-hidden", "true");
+        crown.innerHTML = '<svg viewBox="0 0 32 20"><path d="M2 18 L4 4 L11 11 L16 1 L21 11 L28 4 L30 18 Z"/></svg>';
+        who.appendChild(crown);
+      }
+      var face = document.createElement("span");
+      face.className = "avatar podium-face";
+      face.innerHTML = KOB.ui.avatar(row.role, row.name, row.avatar);
+      who.appendChild(face);
+      var medal = document.createElement("span");
+      medal.className = "podium-medal";
+      medal.textContent = String(row.rank);
+      medal.setAttribute("aria-hidden", "true");
+      who.appendChild(medal);
+
+      var name = document.createElement("strong");
+      name.className = "podium-name";
+      name.textContent = row.name;
+      name.setAttribute("translate", "no");
+      who.appendChild(name);
+      if (isMe(row)) { who.appendChild(youTag()); }
+      var pts = document.createElement("span");
+      pts.className = "podium-points";
+      pts.textContent = KOB.t("{n} pts", { n: row.points });
+      who.appendChild(pts);
+      var tierNo = tierNumberOf(row.tier);
+      var tier = document.createElement("span");
+      tier.className = "podium-tier";
+      if (tierNo) {
+        var pic = document.createElement("img");
+        pic.src = badgeSrc(tierNo);
+        pic.alt = "";
+        pic.width = 20;
+        pic.height = 20;
+        tier.appendChild(pic);
+      }
+      tier.appendChild(document.createTextNode(row.tier ? KOB.t("{tier} tier", { tier: row.tier }) : KOB.roleName(row.role)));
+      who.appendChild(tier);
+      li.appendChild(who);
+
+      var block = document.createElement("div");
+      block.className = "podium-block";
+      block.setAttribute("aria-hidden", "true");
+      var num = document.createElement("span");
+      num.textContent = String(row.rank);
+      block.appendChild(num);
+      li.appendChild(block);
+
+      li.setAttribute("aria-label", KOB.t("Rank {rank}: {name}, {n} pts", { rank: row.rank, name: row.name, n: row.points }));
+      el.podium.appendChild(li);
+    });
+  }
+
+  function renderBoard(text) {
+    el.board.textContent = "";
+    var rows = readBoard(text);
+    el.boardEmpty.hidden = rows.length > 0;
+    renderPodium(rows.filter(function (r) { return r.rank >= 1 && r.rank <= 3; }).slice(0, 3));
+
+    rows.forEach(function (row, i) {
+      if (row.rank >= 1 && row.rank <= 3) { return; }
+      var li = document.createElement("li");
+      li.className = "board-row" + (isMe(row) ? " is-me" : "");
+      li.style.animationDelay = Math.min(i, 10) * 30 + "ms";
 
       var rankEl = document.createElement("span");
       rankEl.className = "board-rank";
-      rankEl.textContent = f[0];
+      rankEl.textContent = String(row.rank);
       li.appendChild(rankEl);
 
       var face = document.createElement("span");
       face.className = "avatar avatar--sm";
-      face.innerHTML = KOB.ui.avatar(f[2], f[1], f[7] || "");
+      face.innerHTML = KOB.ui.avatar(row.role, row.name, row.avatar);
       li.appendChild(face);
 
       var who = document.createElement("span");
       who.className = "board-who";
       var name = document.createElement("strong");
-      name.textContent = f[1];
+      name.textContent = row.name;
       name.setAttribute("translate", "no");
       who.appendChild(name);
-      if (f[1] === mine) {
-        var you = document.createElement("span");
-        you.className = "board-you";
-        you.textContent = KOB.t("you");
-        name.after(you);
-      }
+      if (isMe(row)) { name.after(youTag()); }
       var role = document.createElement("span");
-      role.textContent = KOB.roleName(f[2]) + (f[6] ? " · " + KOB.t("{tier} tier", { tier: f[6] }) : "");
+      role.textContent = KOB.roleName(row.role);
       who.appendChild(role);
       li.appendChild(who);
 
-      var points = document.createElement("span");
-      points.className = "board-points";
-      points.textContent = KOB.t("{n} pts", { n: f[3] });
-      li.appendChild(points);
+      var tierBox = document.createElement("span");
+      tierBox.className = "board-tier";
+      var tierNo = tierNumberOf(row.tier);
+      if (tierNo) {
+        var pic = document.createElement("img");
+        pic.src = badgeSrc(tierNo);
+        pic.alt = "";
+        pic.width = 28;
+        pic.height = 28;
+        tierBox.appendChild(pic);
+      }
+      var tierText = document.createElement("span");
+      tierText.textContent = row.tier || "—";
+      tierBox.appendChild(tierText);
+      li.appendChild(tierBox);
 
       var meta = document.createElement("span");
       meta.className = "board-meta";
-      meta.textContent = KOB.t("Level {n}", { n: f[4] }) + " · " + KOB.t(f[5]);
+      meta.textContent = KOB.t("Level {n}", { n: row.level }) + " · " + KOB.t(row.badge);
       li.appendChild(meta);
+
+      var points = document.createElement("span");
+      points.className = "board-points";
+      points.textContent = KOB.t("{n} pts", { n: row.points });
+      li.appendChild(points);
 
       el.board.appendChild(li);
     });
   }
 
   function loadBoard() {
-    return KOB.api.leaderboard().then(function (reply) {
+    return Promise.all([KOB.api.leaderboard(), loadTiers()]).then(function (results) {
+      var reply = results[0];
       if (reply.indexOf("ERROR|") === 0) {
         showError(el.boardError, KOB.errorMessage(reply));
         el.board.textContent = "";
+        el.podiumStage.hidden = true;
         el.boardEmpty.hidden = true;
         return;
       }
@@ -307,6 +475,14 @@ KOB.ecoView = (function () {
       recent: document.getElementById("recent-list"),
       recentEmpty: document.getElementById("recent-empty"),
       board: document.getElementById("eco-board"),
+      podium: document.getElementById("podium"),
+      podiumStage: document.getElementById("podium-stage"),
+      streakBox: document.getElementById("streak-box"),
+      streakDays: document.getElementById("streak-days"),
+      streakUnit: document.getElementById("streak-unit"),
+      streakMulti: document.getElementById("streak-multi"),
+      streakRow: document.getElementById("streak-row"),
+      streakNote: document.getElementById("streak-note"),
       boardEmpty: document.getElementById("board-empty"),
       boardError: document.getElementById("board-error")
     };

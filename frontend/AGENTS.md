@@ -11,7 +11,15 @@ Applies to all files under `frontend/`. The C# desktop GUI was removed on
   capacity or permissions in JS. Every action calls Java through the single
   shared `js/api.js` (`KOB.api.*`), one method per endpoint in `API_CONTRACT.md`.
 - **Storage:** `localStorage` holds only the session token, the cached profile
-  and the chosen interface language. Everything else lives in Java.
+  and the chosen interface language. Everything else lives in Java (favorite
+  events too: `data/favorites.txt`).
+- **Service worker exception:** `sw.js` may keep the app shell and the last
+  replies of the read-only endpoints (events, leaderboard, spots, tiers, me,
+  favorites, pendingCount, photo) in Cache Storage, so the installed app
+  opens offline. It is a read-only copy marked `X-KOB-Offline: 1`; it never
+  queues or replays state-changing calls, and logout clears it
+  (`KOB.pwa.clearData()`). Bump `VERSION` in `sw.js` when the shell file
+  list changes.
 - **Role-Based UI + Backend Enforcement:** show role-specific controls (Add bin
   and Mark cleaned for `GOV`; Add event for `ORGANIZER`) AND always show Java's
   `ERROR|...` message cleanly so custom exceptions can be demonstrated live.
@@ -22,8 +30,9 @@ Applies to all files under `frontend/`. The C# desktop GUI was removed on
 ## 2. Screens
 Welcome / Sign in / Create account, Map (island view + Leaflet detail map,
 regency sidebar with the Trash/Bins switch, report with photo + AI
-description, AI waste sorter), Events, Profile (with profile picture),
-Leaderboard. The top bar holds the avatar menu and language picker on the
+description, AI waste sorter), Events (poster tickets, details dialog,
+favorites), Profile (profile picture, daily streak, tier badge),
+Leaderboard (podium). The top bar holds the avatar menu and language picker on the
 left, the tabs, and the Subak logo at the right edge.
 
 ## 3. Languages

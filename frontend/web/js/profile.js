@@ -2,7 +2,7 @@
 // The avatar menu (user ID, role, switch account, log out), opened from the
 // avatar at the top-left, and the profile picture upload on the Profile tab.
 //
-// Every time the menu opens, the identity is re-read from /api/login so
+// Every time the menu opens, the identity is re-read from /api/me so
 // the name and role shown can never drift stale. Switch account and Log
 // out are bound in app.js's bindMain.
 
@@ -15,7 +15,7 @@ KOB.profileView = (function () {
   function check() {
     el.status.hidden = true;
     return KOB.session.refresh().then(function (failure) {
-      if (failure && KOB.session.password) {
+      if (failure) {
         // Backend down or the ID vanished - Java's own words.
         el.status.textContent = KOB.errorMessage(failure);
         el.status.hidden = false;

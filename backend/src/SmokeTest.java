@@ -18,6 +18,7 @@ public class SmokeTest {
         deleteFile("data/spots.txt");
         deleteFile("data/events.txt");
         deleteFile("data/logs.txt");
+        deleteFile("data/favorites.txt");
         deleteFile("data/cleanup_report.txt");
 
         System.out.println("=== RUN 1: fresh state ===");
@@ -79,7 +80,8 @@ public class SmokeTest {
         catch (exceptions.InvalidTrashInputException e) { threw = true; }
         check("logTrash 501kg throws InvalidTrashInput", threw);
         String trashResult = m.logTrash("U003", "E001", "Plastic", 4.5);
-        check("logTrash 4.5kg -> 45 pts result", "45|Level 1|Bali Scout".equals(trashResult));
+        check("logTrash 4.5kg -> 45 pts result (streak day 1, x1)",
+                "45|Level 1|Bali Scout|1|1".equals(trashResult));
         check("local points after log = 45", local.getPoints() == 45);
 
         // 5. dirty spot report + verify
@@ -375,6 +377,9 @@ public class SmokeTest {
         deleteFile("data/photos/" + ownPhoto);
         deleteFile("data/photos/" + otherPhoto);
 
+        // ================= daily streak, posters, favorites =================
+        runStreakPosterFavorites();
+
         // ================= RUN 5: Subak - event rewards and tiers =================
         System.out.println("=== RUN 5: event rewards, completion, tiers ===");
         deleteFile("data/users.txt");
@@ -451,8 +456,9 @@ public class SmokeTest {
         check("reload keeps points, organizer and COMPLETED",
                 back != null && back.getRewardPoints() == 60
                 && org1.getUserId().equals(back.getOrganizerId()) && back.isCompleted());
-        check("events.txt line has 12 fields",
-                back != null && back.toFileString().split("\\|", -1).length == 12);
+        check("events.txt line has 13 fields (poster last, NONE)",
+                back != null && back.toFileString().split("\\|", -1).length == 13
+                && back.toFileString().endsWith("|NONE"));
         writeFile("data/events.txt",
                 "E050|Old Event|CLEANUP|2026-12-01|10|0|NONE|-8.7|115.2\n");
         BaliEcoManager r3 = new BaliEcoManager(new FileManager());
@@ -594,6 +600,117 @@ public class SmokeTest {
         if (fail > 0) {
             System.exit(1);
         }
+    }
+
+    // Streak: each day with a trash log lights a fire; points earned that
+    // day are multiplied by the streak (max x5); a missed day resets it.
+    // Posters: organizer-only, own uploads only, saved as field 13.
+    // Favorites: per user, saved in data/favorites.txt.
+    static void runStreakPosterFavorites() throws Exception {
+        System.out.println("=== Streak multiplier, event posters, favorites ===");
+        deleteFile("data/users.txt");
+        deleteFile("data/events.txt");
+        deleteFile("data/logs.txt");
+        deleteFile("data/favorites.txt");
+        BaliEcoManager s1 = new BaliEcoManager(new FileManager());
+        User walker = s1.registerUser("Streak Walker", "LOCAL", "walker12");
+        String wid = walker.getUserId();
+        s1.setTodayForTest("2026-12-01");
+        check("new user: streak 0, x1, not lit", "0|1|NO".equals(s1.getStreakText(walker)));
+        check("day 1 log: 10 pts x1, streak 1",
+                "10|Level 1|Bali Scout|1|1".equals(s1.logTrash(wid, "NONE", "Plastic", 1.0)));
+        check("second log the same day: still x1, streak 1",
+                s1.logTrash(wid, "NONE", "Glass", 1.0).startsWith("10|")
+                && walker.getStreakDays() == 1);
+        check("day 1 after logging: lit", "1|1|YES".equals(s1.getStreakText(walker)));
+        s1.setTodayForTest("2026-12-02");
+        check("next morning: streak alive, x1 until a log", "1|1|NO".equals(s1.getStreakText(walker)));
+        String day2 = s1.logTrash(wid, "NONE", "Plastic", 1.0);
+        check("day 2 log: 10 x2 = 20 pts", day2.startsWith("20|") && day2.endsWith("|2|2"));
+        String[] days = {"2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"};
+        String last = "";
+        for (int i = 0; i < days.length; i++) {
+            s1.setTodayForTest(days[i]);
+            last = s1.logTrash(wid, "NONE", "Plastic", 1.0);
+        }
+        check("day 6: multiplier capped at x5 (50 pts), streak 6",
+                last.startsWith("50|") && last.endsWith("|6|5"));
+        s1.setTodayForTest("2026-12-08");
+        check("missed a day: streak shows 0", "0|1|NO".equals(s1.getStreakText(walker)));
+        check("log after a gap restarts at day 1 (x1)",
+                s1.logTrash(wid, "NONE", "Plastic", 1.0).endsWith("|1|1"));
+
+        // the multiplier also applies to other points earned that day
+        User host = s1.registerUser("Poster Host", "ORGANIZER", "host1234");
+        User tourist = s1.registerUser("Streak Tourist", "TOURIST", "tour1234");
+        s1.setTodayForTest("2026-12-07");
+        s1.logTrash(tourist.getUserId(), "NONE", "Plastic", 1.0);
+        s1.setTodayForTest("2026-12-08");
+        s1.logTrash(tourist.getUserId(), "NONE", "Plastic", 1.0);   // streak 2 -> x2
+        CleanupEvent joinMe = s1.createEvent(host.getUserId(), "Streak Join", "CLEANUP",
+                "2026-12-20", 10, 0.0, 0.0, 10);
+        int before = tourist.getPoints();
+        s1.joinEvent(tourist.getUserId(), joinMe.getEventId());
+        check("JOIN_EVENT +20 is doubled on a x2 streak day (+40)",
+                tourist.getPoints() - before == 40);
+
+        BaliEcoManager s2 = new BaliEcoManager(new FileManager());
+        s2.setTodayForTest("2026-12-08");
+        User back = s2.findUserById(wid);
+        check("streak survives a restart",
+                back != null && back.getStreakDays() == 1
+                && "2026-12-08".equals(back.getLastStreakDate()));
+        check("users.txt line has 10 fields",
+                back != null && back.toFileString().split("\\|", -1).length == 10);
+        User bad = s2.findUserById(wid);
+        bad.setStreak(4, "08/12/2026");
+        check("setStreak refuses a bad date (streak 0)",
+                bad.getStreakDays() == 0 && "".equals(bad.getLastStreakDate()));
+
+        // posters
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0};
+        String poster = s2.storeSpotPhoto(png, host.getUserId());
+        String foreign = s2.storeSpotPhoto(png, wid);
+        CleanupEvent pe = s2.createEvent(host.getUserId(), "Poster Run", "CLEANUP",
+                "2026-12-21", 10, 0.0, 0.0, 10, poster);
+        check("createEvent with own poster stores it",
+                pe != null && poster.equals(pe.getPosterPhoto())
+                && pe.toFileString().endsWith("|" + poster));
+        check("createEvent with someone else's photo -> null",
+                s2.createEvent(host.getUserId(), "Bad Poster", "CLEANUP",
+                        "2026-12-21", 10, 0.0, 0.0, 10, foreign) == null);
+        boolean refused = false;
+        try { s2.setEventPoster(wid, pe.getEventId(), foreign); }
+        catch (exceptions.UnauthorizedAccessException e) { refused = true; }
+        check("setEventPoster by a non-organizer throws Unauthorized", refused);
+        BaliEcoManager s3 = new BaliEcoManager(new FileManager());
+        CleanupEvent peBack = null;
+        for (int i = 0; i < s3.getEventCount(); i++) {
+            if (s3.getEventAt(i).getEventId().equals(pe.getEventId())) { peBack = s3.getEventAt(i); }
+        }
+        check("poster survives a restart", peBack != null && poster.equals(peBack.getPosterPhoto()));
+        check("setEventPoster blank removes it",
+                s3.setEventPoster(host.getUserId(), pe.getEventId(), "") == null
+                && peBack.toFileString().endsWith("|NONE"));
+        check("setEventPoster unknown event -> message",
+                "Event not found".equals(s3.setEventPoster(host.getUserId(), "E999", poster)));
+
+        // favorites
+        String eid = pe.getEventId();
+        check("no favorites -> NONE", "NONE".equals(s3.getFavoritesCsv(wid)));
+        check("favorite an event -> ADDED", "ADDED".equals(s3.setFavorite(wid, eid, true)));
+        s3.setFavorite(wid, eid, true);
+        check("favoriting twice keeps one entry", eid.equals(s3.getFavoritesCsv(wid)));
+        check("favorite an unknown event -> null", s3.setFavorite(wid, "E999", true) == null);
+        BaliEcoManager s4 = new BaliEcoManager(new FileManager());
+        check("favorites survive a restart", eid.equals(s4.getFavoritesCsv(wid)));
+        check("other users see none", "NONE".equals(s4.getFavoritesCsv(host.getUserId())));
+        check("unfavorite -> REMOVED, list empty",
+                "REMOVED".equals(s4.setFavorite(wid, eid, false))
+                && "NONE".equals(s4.getFavoritesCsv(wid)));
+        deleteFile("data/photos/" + poster);
+        deleteFile("data/photos/" + foreign);
+        deleteFile("data/favorites.txt");
     }
 
     static void check(String label, boolean ok) {

@@ -38,11 +38,23 @@ KOB.api = (function () {
         if (!response.ok) {
           return OFFLINE;
         }
+        noteSource(response);
         return response.text();
       })
       .catch(function () {
         return OFFLINE;
       });
+  }
+
+  // The service worker (sw.js) answers read-only calls from its saved
+  // copy when Java cannot be reached, marked X-KOB-Offline: 1. The page
+  // is told either way so it can show or hide the offline note.
+  var servedOffline = false;
+  function noteSource(response) {
+    var offline = response.headers.get("X-KOB-Offline") === "1";
+    if (offline === servedOffline) { return; }
+    servedOffline = offline;
+    window.dispatchEvent(new Event(offline ? "kob:offline" : "kob:online"));
   }
 
   function getWithTimeout(queryString) {
@@ -141,6 +153,12 @@ KOB.api = (function () {
   // -> OK|ROLE|UserID|Name|Points|Level|Badge|Token|TierNumber|TierName|AvatarPhoto
   function login(userId, password) {
     return get("login?userId=" + enc(userId) + "&password=" + enc(password));
+  }
+
+  // GET /api/me?token=...  -> the same profile line as login
+  // (…|Avatar|StreakDays|Multiplier|LitToday), for a remembered session.
+  function me(token) {
+    return watchAuth(get("me?token=" + enc(token)));
   }
 
   // GET /api/register?name=...&role=LOCAL&password=...
@@ -263,14 +281,34 @@ KOB.api = (function () {
 
   // GET /api/createEvent?token=...&title=...&category=...&date=...&maxCap=20[&lat&lng][&points=40]
   // -> OK|E004|Event created   (Organizer only; points 0-200, Java checks)
-  function createEvent(token, title, category, date, maxCap, point, points) {
+  // poster (optional): a photo name returned by uploadPhoto.
+  function createEvent(token, title, category, date, maxCap, point, points, poster) {
     return watchAuth(get("createEvent?token=" + enc(token) +
       "&title=" + enc(title) +
       "&category=" + enc(category) +
       "&date=" + enc(date) +
       "&maxCap=" + enc(maxCap) +
       pointParams(point) +
-      (points === undefined || points === null || points === "" ? "" : "&points=" + enc(points))));
+      (points === undefined || points === null || points === "" ? "" : "&points=" + enc(points)) +
+      (poster ? "&poster=" + enc(poster) : "")));
+  }
+
+  // GET /api/setEventPoster?token=...&eventId=E001&photo=U002_1.jpg
+  // -> OK|Poster updated  (blank photo removes it; organizer only)
+  function setEventPoster(token, eventId, photoName) {
+    return watchAuth(get("setEventPoster?token=" + enc(token) +
+      "&eventId=" + enc(eventId) + "&photo=" + enc(photoName || "")));
+  }
+
+  // GET /api/favoriteEvent?token=...&eventId=E001&on=true -> OK|ADDED / OK|REMOVED
+  function favoriteEvent(token, eventId, on) {
+    return watchAuth(get("favoriteEvent?token=" + enc(token) +
+      "&eventId=" + enc(eventId) + "&on=" + (on ? "true" : "false")));
+  }
+
+  // GET /api/favorites?token=... -> OK|E001,E003  (OK|NONE when none)
+  function favorites(token) {
+    return watchAuth(get("favorites?token=" + enc(token)));
   }
 
   // GET /api/setEventPoints?token=...&eventId=...&points=60
@@ -333,6 +371,10 @@ KOB.api = (function () {
     OFFLINE: OFFLINE,
     onSessionExpired: onSessionExpired,
     login: login,
+    me: me,
+    setEventPoster: setEventPoster,
+    favoriteEvent: favoriteEvent,
+    favorites: favorites,
     setEventPoints: setEventPoints,
     completeEvent: completeEvent,
     tiers: tiers,

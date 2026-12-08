@@ -105,6 +105,7 @@ public class OfflineSyncTest {
         testMissingPhotoDoesNotBlockFlush();
         testLocalWritesSendUpdatedAt();
         testSubakFieldsSyncSafely();
+        testStreakAndPosterSync();
 
         System.out.println();
         System.out.println("RESULT: " + pass + " passed, " + fail + " failed");
@@ -392,6 +393,56 @@ public class OfflineSyncTest {
     // Profile pictures and event points/organizer/status sync once the
     // cloud has the columns; an unknown cloud value ("" = NULL / missing)
     // never wipes local data; COMPLETED is sticky.
+    static void testStreakAndPosterSync() throws Exception {
+        System.out.println("=== offline test: streak and poster sync ===");
+        freshData();
+        FileManager fm = new FileManager();
+        BaliEcoManager m = new BaliEcoManager(fm);
+        StubClient stub = new StubClient();
+        stub.reachableFlag = true;
+        stub.subakColumns = true;
+        SyncManager sync = new SyncManager(stub, "data/pending_sync.txt", m, fm);
+        m.setSync(sync);
+        sync.runOneCycle();
+        check("streak/poster columns detected", sync.hasStreakColumns());
+
+        User u = m.registerUser("Streak Syncer", "LOCAL", "pass123");
+        m.setTodayForTest("2026-12-08");
+        m.logTrash(u.getUserId(), "NONE", "Plastic", 1.0);
+        String userRow = "";
+        for (int i = 0; i < stub.upserted.size(); i++) {
+            if (stub.upserted.get(i).startsWith("users:")) {
+                userRow = stub.upserted.get(i);
+            }
+        }
+        check("user row carries streak_days 1", userRow.contains("\"streak_days\":1"));
+        check("user row carries last_streak_date",
+                userRow.contains("\"last_streak_date\":\"2026-12-08\""));
+        m.mergeRemoteUser(u.getUserId(), "LOCAL", "Streak Syncer", u.getPoints(), "", "",
+                "", "", "", Instant.now().plusSeconds(60));
+        check("unknown cloud streak keeps the local one", u.getStreakDays() == 1);
+        m.mergeRemoteUser(u.getUserId(), "LOCAL", "Streak Syncer", u.getPoints(), "", "",
+                "", "3", "2026-12-08", Instant.now().plusSeconds(120));
+        check("newer cloud streak applied (3)", u.getStreakDays() == 3);
+
+        User org = m.registerUser("Poster Org", "ORGANIZER", "pass123");
+        CleanupEvent e = m.createEvent(org.getUserId(), "Poster Sync", "CLEANUP",
+                "2026-12-20", 10, -8.7, 115.2, 25);
+        m.mergeRemoteEvent(e.getEventId(), "Poster Sync", "CLEANUP", "2026-12-20", 10,
+                "NONE", -8.7, 115.2, "25", org.getUserId(), "OPEN",
+                org.getUserId() + "_7.jpg", Instant.now().plusSeconds(60));
+        check("newer cloud poster applied", (org.getUserId() + "_7.jpg").equals(e.getPosterPhoto()));
+        m.mergeRemoteEvent(e.getEventId(), "Poster Sync", "CLEANUP", "2026-12-20", 10,
+                "NONE", -8.7, 115.2, "25", org.getUserId(), "OPEN", "",
+                Instant.now().plusSeconds(120));
+        check("unknown cloud poster keeps the local one",
+                (org.getUserId() + "_7.jpg").equals(e.getPosterPhoto()));
+        m.mergeRemoteEvent(e.getEventId(), "Poster Sync", "CLEANUP", "2026-12-20", 10,
+                "NONE", -8.7, 115.2, "25", org.getUserId(), "OPEN", "NONE",
+                Instant.now().plusSeconds(180));
+        check("cloud NONE removes the poster", e.getPosterPhoto().isEmpty());
+    }
+
     static void testSubakFieldsSyncSafely() throws Exception {
         System.out.println("=== offline test: Subak fields sync safely ===");
         freshData();

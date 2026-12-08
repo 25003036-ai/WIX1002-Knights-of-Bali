@@ -24,11 +24,57 @@ public class BaliEcoManager {
     private TrashLog[] logs = new TrashLog[MAX_LOGS];
     private int logCount = 0;
 
+    // AI verdicts for stored photos, kept in plain parallel arrays (no
+    // Collections): verdictPhotos[i] -> verdictValues[i] = "rubbish|...",
+    // "clean|..." or "unsure|...". reportDirtySpot refuses a photo that the
+    // vision model already judged clean, so the rule holds even if a client
+    // skips the check.
+    private static final int MAX_VERDICTS = 200;
+    private String[] verdictPhotos = new String[MAX_VERDICTS];
+    private String[] verdictValues = new String[MAX_VERDICTS];
+    private int verdictCount = 0;
+
     private FileManager fileManager;
 
     public BaliEcoManager(FileManager fileManager) {
         this.fileManager = fileManager;
         this.fileManager.loadAll(this);
+    }
+
+    // ---------- AI photo verdicts ----------
+
+    // Stores (or replaces) the verdict for one stored photo file name.
+    public void recordPhotoVerdict(String photoFileName, String verdict) {
+        if (photoFileName == null || photoFileName.trim().isEmpty()) {
+            return;
+        }
+        String name = photoFileName.trim();
+        for (int i = 0; i < verdictCount; i++) {
+            if (name.equals(verdictPhotos[i])) {
+                verdictValues[i] = verdict;
+                return;
+            }
+        }
+        int slot = verdictCount < MAX_VERDICTS ? verdictCount : MAX_VERDICTS - 1;
+        verdictPhotos[slot] = name;
+        verdictValues[slot] = verdict;
+        if (verdictCount < MAX_VERDICTS) {
+            verdictCount++;
+        }
+    }
+
+    // "" when the photo was never checked (AI offline, or uploaded elsewhere).
+    public String photoVerdict(String photoFileName) {
+        if (photoFileName == null || photoFileName.trim().isEmpty()) {
+            return "";
+        }
+        String name = photoFileName.trim();
+        for (int i = 0; i < verdictCount; i++) {
+            if (name.equals(verdictPhotos[i])) {
+                return verdictValues[i] == null ? "" : verdictValues[i];
+            }
+        }
+        return "";
     }
 
     // ---------- load hooks used by FileManager during startup reload ----------
@@ -167,10 +213,24 @@ public class BaliEcoManager {
         return null;
     }
 
-    // Returns the new user, or null for an invalid role (caller maps to
-    // ERROR|InvalidInput|Invalid role per the API contract).
+    // Legacy overload kept so ConsoleMenu / SmokeTest / old callers keep
+    // compiling while Member 3 wires the password flow: registers the user
+    // WITHOUT credentials (first login sets the password, same self-service
+    // migration as pre-existing users).
     public User registerUser(String name, String role) {
+        return registerUser(name, role, null);
+    }
+
+    // Returns the new user, or null for an invalid name/role or a password
+    // shorter than MIN_PASSWORD_CHARS (callers map null to their contract
+    // error; ApiServer distinguishes and reports the reason). The salted
+    // hash is computed by PasswordUtil and stored via Member 1's
+    // setPasswordCredentials, never in plain text.
+    public User registerUser(String name, String role, String password) {
         if (name == null || name.trim().isEmpty()) {
+            return null;
+        }
+        if (password != null && password.length() < MIN_PASSWORD_CHARS) {
             return null;
         }
         String trimmedName = name.trim();
@@ -190,10 +250,145 @@ public class BaliEcoManager {
             throw new IllegalStateException("User storage is full ("
                     + MAX_USERS + "); cannot register " + trimmedName);
         }
+        if (password != null) {
+            String salt = PasswordUtil.newSalt();
+            user.setPasswordCredentials(salt, PasswordUtil.hash(password, salt));
+        }
         users[userCount] = user;
         userCount++;
         fileManager.saveUsers(this);
         return user;
+    }
+
+    // ---------- password authentication (public-auth hardening) ----------
+
+    // Returns the user on success, null on any failure (unknown ID, wrong
+    // password, or a legacy account whose setup password was too short).
+    // Callers report a generic "invalid user ID or password" so an
+    // attacker cannot probe which IDs exist.
+    //
+    // Legacy migration: a user loaded from an old 5-field users.txt line
+    // has no stored password (hasPassword() == false). The FIRST
+    // successful login with a password of at least MIN_PASSWORD_CHARS
+    // stores its salted hash and persists it - self-service migration,
+    // no admin action and no data loss. Until that first login the
+    // account still accepts this one-time setup; afterwards the normal
+    // verify() path applies.
+    public User authenticate(String userId, String password) {
+        User user = findUserById(userId);
+        if (user == null || password == null) {
+            return null;
+        }
+        if (!user.hasPassword()) {
+            if (password.length() < MIN_PASSWORD_CHARS) {
+                return null;
+            }
+            String salt = PasswordUtil.newSalt();
+            user.setPasswordCredentials(salt, PasswordUtil.hash(password, salt));
+            fileManager.saveUsers(this);
+            return user;
+        }
+        if (!PasswordUtil.verify(password, user.getPasswordSalt(), user.getPasswordHash())) {
+            return null;
+        }
+        return user;
+    }
+
+    // ---------- session store (plain arrays + int counter) ----------
+    // Parallel arrays, exactly like CleanupEvent's participant list: no
+    // Collections. Tokens are 32-hex-char random strings from
+    // PasswordUtil.newToken(); the expiry timestamp keeps the 24-hour
+    // rule. Sessions live in memory only - a restart logs everyone out,
+    // which is the safe default for a plain-HTTP demo deployment.
+
+    private static final int MAX_SESSIONS = 500;
+    private static final long SESSION_LIFETIME_MS = 24L * 60L * 60L * 1000L;
+    private static final int MIN_PASSWORD_CHARS = 6;
+
+    private String[] sessionTokens = new String[MAX_SESSIONS];
+    private String[] sessionUserIds = new String[MAX_SESSIONS];
+    private long[] sessionExpiresAt = new long[MAX_SESSIONS];
+    private int sessionCount = 0;
+
+    // Creates a session and returns its token, or null when the user does
+    // not exist. Expired sessions are pruned first; if the store is still
+    // full afterwards, the oldest session is evicted (left-shift idiom,
+    // same as every other deletion in this class) so a login can never
+    // fail just because inactive sessions pile up.
+    public String createSession(String userId) {
+        if (findUserById(userId) == null) {
+            return null;
+        }
+        pruneExpiredSessions();
+        if (sessionCount >= MAX_SESSIONS) {
+            removeSessionAt(0);
+        }
+        String token = PasswordUtil.newToken();
+        sessionTokens[sessionCount] = token;
+        sessionUserIds[sessionCount] = userId;
+        sessionExpiresAt[sessionCount] = System.currentTimeMillis() + SESSION_LIFETIME_MS;
+        sessionCount++;
+        return token;
+    }
+
+    // Returns the userId the token belongs to, or null for an unknown,
+    // expired, or revoked token. This is the single check ApiServer
+    // performs on every token-authenticated call.
+    public String resolveSession(String token) {
+        if (token == null || token.trim().isEmpty()) {
+            return null;
+        }
+        String trimmed = token.trim();
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < sessionCount; i++) {
+            if (trimmed.equals(sessionTokens[i])) {
+                if (now >= sessionExpiresAt[i]) {
+                    removeSessionAt(i);
+                    return null;
+                }
+                return sessionUserIds[i];
+            }
+        }
+        return null;
+    }
+
+    // Logout: removes the session for this token (no-op when unknown).
+    public void invalidateSession(String token) {
+        if (token == null) {
+            return;
+        }
+        String trimmed = token.trim();
+        for (int i = 0; i < sessionCount; i++) {
+            if (trimmed.equals(sessionTokens[i])) {
+                removeSessionAt(i);
+                return;
+            }
+        }
+    }
+
+    // Left-shift deletion over parallel arrays: everything after the
+    // removed slot moves up one, count drops. O(n) like the rest of the
+    // store; n <= 500 so this is instant at demo scale.
+    private void removeSessionAt(int index) {
+        for (int i = index; i < sessionCount - 1; i++) {
+            sessionTokens[i] = sessionTokens[i + 1];
+            sessionUserIds[i] = sessionUserIds[i + 1];
+            sessionExpiresAt[i] = sessionExpiresAt[i + 1];
+        }
+        sessionCount--;
+        sessionTokens[sessionCount] = null;
+        sessionUserIds[sessionCount] = null;
+    }
+
+    // Drops every session whose 24 hours are over, using the same
+    // left-shift loop; called by createSession so growth self-cleans.
+    private void pruneExpiredSessions() {
+        long now = System.currentTimeMillis();
+        for (int i = sessionCount - 1; i >= 0; i--) {
+            if (now >= sessionExpiresAt[i]) {
+                removeSessionAt(i);
+            }
+        }
     }
 
     // ---------- leaderboard (Bubble Sort on a copied array) ----------
@@ -249,6 +444,13 @@ public class BaliEcoManager {
     // user is missing or cannot verify cleanups (GovEmployee only).
     public BinSpot addBinSpot(String userId, String area, String desc, String bins)
             throws UnauthorizedAccessException {
+        return addBinSpot(userId, area, desc, bins, 0.0, 0.0);
+    }
+
+    // Map-aware overload: the pin position comes from the GUI (GPS or tap).
+    // An invalid pair is normalised to 0,0 = unknown by the model.
+    public BinSpot addBinSpot(String userId, String area, String desc, String bins,
+            double latitude, double longitude) throws UnauthorizedAccessException {
         User user = findUserById(userId);
         if (user == null || !user.canVerifyCleanup()) {
             throw new UnauthorizedAccessException("Only Gov Employees can add bin spots");
@@ -256,14 +458,13 @@ public class BaliEcoManager {
         String safeArea = area == null ? "" : area.trim();
         String safeDesc = desc == null ? "" : desc.trim();
         String safeBins = bins == null || bins.trim().isEmpty() ? "General" : bins.trim();
+        safeBins = safeBins.replace("|", "/");   // '|' would corrupt spots.txt
         if (spotCount >= MAX_SPOTS) {
             throw new IllegalStateException("Spot storage is full ("
                     + MAX_SPOTS + "); cannot add bin spot " + safeArea);
         }
-        // Coordinates stay 0.0 (= unknown location) here: the API/CLI do not
-        // collect them yet; Member 3 can extend the endpoints later without
-        // touching this validation path.
-        BinSpot spot = new BinSpot(nextSpotId(), safeArea, safeDesc, safeBins, 0.0, 0.0);
+        BinSpot spot = new BinSpot(nextSpotId(), safeArea, safeDesc, safeBins,
+                latitude, longitude);
         spots[spotCount] = spot;
         spotCount++;
         fileManager.saveSpots(this);
@@ -273,6 +474,13 @@ public class BaliEcoManager {
     // Returns the new DirtySpot, or null when area or description is blank
     // (caller maps to ERROR|InvalidInput|Area and description required).
     public DirtySpot reportDirtySpot(String userId, String area, String desc) {
+        return reportDirtySpot(userId, area, desc, "", 0.0, 0.0);
+    }
+
+    // Map-aware overload: the reporter's camera picture (stored file name)
+    // and the pin position are carried into the DirtySpot.
+    public DirtySpot reportDirtySpot(String userId, String area, String desc,
+            String photoFileName, double latitude, double longitude) {
         String safeArea = area == null ? "" : area.trim();
         String safeDesc = desc == null ? "" : desc.trim();
         if (safeArea.isEmpty() || safeDesc.isEmpty()) {
@@ -286,9 +494,9 @@ public class BaliEcoManager {
             throw new IllegalStateException("Spot storage is full ("
                     + MAX_SPOTS + "); cannot report dirty spot " + safeArea);
         }
-        // 0.0, 0.0 = unknown location until coordinates are collected.
+        String safePhoto = photoFileName == null ? "" : photoFileName.trim();
         DirtySpot spot = new DirtySpot(nextSpotId(), safeArea, safeDesc,
-                userId, "PENDING", "", 0.0, 0.0);
+                userId, "PENDING", safePhoto, latitude, longitude);
         spots[spotCount] = spot;
         spotCount++;
         fileManager.saveSpots(this);
@@ -314,11 +522,26 @@ public class BaliEcoManager {
             throw new MissingEvidenceException("Valid .jpg/.png photo path required");
         }
         String trimmed = photoPath.trim();
-        String lower = trimmed.toLowerCase();
+        // A Windows path is copied into data/photos/ so other users can open
+        // it; a bare stored file name is kept as it is.
+        String stored = trimmed;
+        if (trimmed.indexOf('\\') >= 0 || trimmed.indexOf('/') >= 0) {
+            try {
+                byte[] bytes = java.nio.file.Files.readAllBytes(
+                        java.nio.file.Paths.get(trimmed));
+                String name = fileManager.storePhoto(bytes, spotId);
+                if (name != null) {
+                    stored = name;
+                }
+            } catch (Exception e) {
+                // keep the original path: the extension check below decides
+            }
+        }
+        String lower = stored.toLowerCase();
         if (!lower.endsWith(".jpg") && !lower.endsWith(".jpeg") && !lower.endsWith(".png")) {
             throw new MissingEvidenceException("Valid .jpg/.png photo path required");
         }
-        spot.markAsCleaned(trimmed);
+        spot.markAsCleaned(stored);
         // +15 REPORT_VERIFIED goes to the original reporter (LocalVolunteers
         // only; calculateBonusPoints returns 0 for every other role).
         User reporter = findUserById(spot.getReportedByUserId());
@@ -366,6 +589,13 @@ public class BaliEcoManager {
     // UnauthorizedAccessException when the user cannot create events.
     public CleanupEvent createEvent(String userId, String title, String category,
             String date, int maxCap) throws UnauthorizedAccessException {
+        return createEvent(userId, title, category, date, maxCap, 0.0, 0.0);
+    }
+
+    // Map-aware overload: the organizer picks the meeting point on the map.
+    public CleanupEvent createEvent(String userId, String title, String category,
+            String date, int maxCap, double latitude, double longitude)
+            throws UnauthorizedAccessException {
         User user = findUserById(userId);
         if (user == null || !user.canCreateEvent()) {
             throw new UnauthorizedAccessException("Only Organizers can create events");
@@ -380,9 +610,8 @@ public class BaliEcoManager {
             throw new IllegalStateException("Event storage is full ("
                     + MAX_EVENTS + "); cannot create event " + safeTitle);
         }
-        // 0.0, 0.0 = unknown location until coordinates are collected.
         CleanupEvent event = new CleanupEvent(nextEventId(), safeTitle, safeCategory,
-                safeDate, maxCap, 0.0, 0.0);
+                safeDate, maxCap, latitude, longitude);
         events[eventCount] = event;
         eventCount++;
         // +50 HOST_EVENT, awarded only to Organizers.
@@ -459,6 +688,20 @@ public class BaliEcoManager {
         fileManager.saveLogs(this);
         fileManager.saveUsers(this);
         return points + "|Level " + user.getLevel() + "|" + user.getBadgeName();
+    }
+
+    // ---------- proof photos (delegated to FileManager) ----------
+
+    public String storeSpotPhoto(byte[] bytes, String spotId) {
+        return fileManager.storePhoto(bytes, spotId);
+    }
+
+    public byte[] readSpotPhoto(String fileName) {
+        return fileManager.readPhoto(fileName);
+    }
+
+    public boolean hasSpotPhoto(String fileName) {
+        return fileManager.hasPhoto(fileName);
     }
 
     // ---------- summary report ----------

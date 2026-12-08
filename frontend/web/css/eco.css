@@ -1,0 +1,266 @@
+/* ==================== eco.css ====================
+   Phase 7: the Eco, AI and Me pages.
+
+   Three quiet reading pages in the shared grid language (square corners,
+   hairlines, one serif number per page):
+     * Eco — the points tally above a hairline progress track (points % 100,
+       the remainder of Java's own (points / 100) + 1 rule), and the
+       leaderboard as a table of record with the signed-in row tinted jade;
+     * AI — one question, one answer; the answer is the page's serif
+       speaking voice, jade-barred when the AI answered, brass-barred and
+       labelled when Java sent the offline rule;
+     * Me — the Phase 2 card, unchanged in shape. */
+
+.page-error[hidden],
+.form-error[hidden] { display: none; }
+
+/* ---------------- Eco: the record card ---------------- */
+
+.eco-card {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.eco-card .who-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.eco-card h3 {
+  font-family: var(--serif);
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.eco-role {
+  font-size: 12.5px;
+  color: var(--brass);
+  white-space: nowrap;
+}
+
+/* The tally: the page's one serif number — Java's points, echoed. */
+
+.eco-tally-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.eco-tally {
+  font-family: var(--serif);
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--sea);
+}
+
+.eco-tally-row .unit {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* The track: a hairline channel, a jade fill. The width is set inline by
+   eco.js as points % 100 — the remainder Java's level rule leaves behind. */
+
+.eco-track {
+  height: 8px;
+  background: var(--stone);
+  border: 1px solid var(--rule);
+}
+
+.eco-bar {
+  height: 100%;
+  background: var(--jade);
+  transition: width 200ms ease;
+}
+
+.eco-bar-note {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.eco-facts { display: block; }
+
+.eco-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.eco-facts div:first-child { border-top: 0; }
+
+.eco-facts dt { color: var(--muted); font-size: 13.5px; }
+.eco-facts dd { font-weight: 600; }
+
+/* ---------------- Eco: the leaderboard ---------------- */
+
+.board {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.board-heading {
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--sea);
+  margin-bottom: 10px;
+}
+
+/* A table of record: rank and points in the serif voice, name between,
+   level and badge as the quiet second line. The signed-in volunteer's row
+   carries the jade tint — the one row that is theirs. */
+
+.board-row {
+  display: grid;
+  grid-template-columns: 34px 1fr auto;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  padding: 10px 8px;
+  border-top: 1px solid var(--rule);
+}
+
+.board-row:first-of-type { border-top: 0; }
+
+.board-row.is-me { background: var(--jade-tint); }
+
+.board-rank {
+  grid-row: 1 / span 2;
+  font-family: var(--serif);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--brass);
+  align-self: center;
+}
+
+.board-who {
+  font-weight: 600;
+  font-size: 14.5px;
+  color: var(--ink);
+}
+
+.board-points {
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--sea);
+  justify-self: end;
+}
+
+.board-meta {
+  grid-column: 2 / span 2;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.board-empty {
+  border: 1px dashed var(--brass-light);
+  background: var(--surface);
+  padding: 24px;
+  text-align: center;
+}
+
+.board-empty strong { display: block; color: var(--ink); }
+.board-empty span { font-size: 13px; color: var(--muted); }
+
+/* ---------------- AI page ---------------- */
+
+.ai-panel {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ai-panel h3 {
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--sea);
+}
+
+.ai-panel-note {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: -6px;
+}
+
+#ai-item { text-transform: none; }
+
+/* The wait: said plainly, never a spinner pretending to be quick. */
+
+.ai-wait {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.ai-wait[hidden] { display: none; }
+
+/* The answer: the page's serif speaking voice, one bar of colour to say
+   which kind of reply it is — jade for the AI's advice, brass for the
+   offline rule Java sent instead. */
+
+.ai-answer {
+  border-left: 3px solid var(--jade);
+  background: var(--jade-tint);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-answer.is-fallback {
+  border-left-color: var(--brass);
+  background: var(--paper);
+}
+
+.ai-answer[hidden] { display: none; }
+
+.ai-answer-word {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.ai-answer.is-fallback .ai-answer-word { color: var(--brass); }
+
+.ai-answer-text {
+  font-family: var(--serif);
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+/* ---------------- Me page ---------------- */
+
+.me-status {
+  color: var(--danger-text);
+  font-size: 13.5px;
+}
+
+.me-status[hidden] { display: none; }
+
+/* A two-button row: the quiet action beside the decisive one. */
+.profile-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.profile-actions .btn { flex: 1; }
+
+.profile-card .profile-actions .btn { align-self: stretch; }

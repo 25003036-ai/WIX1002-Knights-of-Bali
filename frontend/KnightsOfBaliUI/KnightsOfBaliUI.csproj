@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Member 4 (C# GUI): desktop thin client that talks to the Java backend
+         over http://localhost:8080 only. No business logic lives here.
+         The Windows 10 target is required for Windows.Devices.Geolocation (GPS);
+         WebView2 hosts the Leaflet/OpenStreetMap page and AForge reads the webcam. -->
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>KnightsOfBaliUI</RootNamespace>
+    <AssemblyName>KnightsOfBaliUI</AssemblyName>
+    <ApplicationDefaultFont>Segoe UI, 9pt</ApplicationDefaultFont>
+    <!-- AForge's DirectShow assemblies are .NET Framework builds; they run on
+         .NET 8 (Windows only, which is all this app targets). NU1701 is the
+         "restored with a different target framework" warning, not an error.
+         MSB3277 comes from WebView2's optional WPF assembly pulling WindowsBase
+         5.0; this project is WinForms, so that reference is never loaded. -->
+    <NoWarn>$(NoWarn);NU1701;MSB3277</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
+    <PackageReference Include="AForge.Video.DirectShow" Version="2.2.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The Leaflet page and its vendored library ship next to the .exe. -->
+    <Content Include="web\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="assets\hero.jpg">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+</Project>

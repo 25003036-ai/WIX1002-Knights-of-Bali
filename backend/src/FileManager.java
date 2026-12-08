@@ -20,11 +20,132 @@ import java.nio.file.StandardCopyOption;
 public class FileManager {
     private static final String DATA_DIR = "data";
 
+    private static final String PHOTO_DIR = "photos";
+    public static final long MAX_PHOTO_BYTES = 5L * 1024L * 1024L;
+
     public FileManager() {
         File dir = new File(DATA_DIR);
         if (!dir.exists() && !dir.mkdir()) {
             System.err.println("WARNING: could not create " + DATA_DIR
                     + "/ - saves will fail until it exists.");
+        }
+        File photos = new File(DATA_DIR, PHOTO_DIR);
+        if (!photos.exists() && !photos.mkdir()) {
+            System.err.println("WARNING: could not create " + DATA_DIR + "/"
+                    + PHOTO_DIR + " - photo uploads will fail until it exists.");
+        }
+    }
+
+    // ---------------- proof photo store (data/photos/) ----------------
+    // Photos are saved under a generated file name and served by
+    // /api/photo, so every user can see the evidence even though the
+    // file lives on the machine that runs the Java backend.
+
+    public File getPhotoDir() {
+        return new File(DATA_DIR, PHOTO_DIR);
+    }
+
+    // Returns the stored file name (e.g. "S002_1732000123.jpg") or null
+    // when the bytes are empty, too large, or not a real jpg/png.
+    public String storePhoto(byte[] bytes, String spotId) {
+        if (bytes == null || bytes.length == 0 || bytes.length > MAX_PHOTO_BYTES) {
+            return null;
+        }
+        String extension = photoExtension(bytes);
+        if (extension == null) {
+            return null;
+        }
+        String safeId = sanitisePhotoPart(spotId);
+        String name = safeId + "_" + System.currentTimeMillis() + "." + extension;
+        FileOutputStream out = null;
+        try {
+            out = new FileOutputStream(new File(getPhotoDir(), name));
+            out.write(bytes);
+            out.flush();
+            return name;
+        } catch (Exception e) {
+            System.err.println("WARNING: could not store photo " + name
+                    + " - " + e.getMessage());
+            return null;
+        } finally {
+            if (out != null) {
+                try { out.close(); } catch (Exception ignored) { }
+            }
+        }
+    }
+
+    public boolean hasPhoto(String fileName) {
+        return readPhoto(fileName) != null;
+    }
+
+    // Returns the bytes, or null for a missing or unsafe name. The name
+    // check is what stops "../../config.txt" from escaping data/photos.
+    public byte[] readPhoto(String fileName) {
+        if (!isSafePhotoName(fileName)) {
+            return null;
+        }
+        File file = new File(getPhotoDir(), fileName);
+        if (!file.isFile()) {
+            return null;
+        }
+        try {
+            return Files.readAllBytes(file.toPath());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private boolean isSafePhotoName(String name) {
+        if (name == null || name.trim().isEmpty()) {
+            return false;
+        }
+        String clean = name.trim();
+        if (clean.indexOf('/') >= 0 || clean.indexOf('\\') >= 0
+                || clean.indexOf(':') >= 0 || clean.indexOf("..") >= 0) {
+            return false;
+        }
+        String lower = clean.toLowerCase();
+        return lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                || lower.endsWith(".png");
+    }
+
+    // Sniffs the magic bytes instead of trusting the client's file name.
+    private String photoExtension(byte[] bytes) {
+        if (bytes.length >= 3 && (bytes[0] & 0xFF) == 0xFF
+                && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF) {
+            return "jpg";
+        }
+        if (bytes.length >= 8 && (bytes[0] & 0xFF) == 0x89
+                && (bytes[1] & 0xFF) == 0x50 && (bytes[2] & 0xFF) == 0x4E
+                && (bytes[3] & 0xFF) == 0x47) {
+            return "png";
+        }
+        return null;
+    }
+
+    private String sanitisePhotoPart(String text) {
+        if (text == null || text.trim().isEmpty()) {
+            return "spot";
+        }
+        String result = "";
+        String trimmed = text.trim();
+        for (int i = 0; i < trimmed.length() && result.length() < 24; i++) {
+            char c = trimmed.charAt(i);
+            boolean safe = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+                    || (c >= '0' && c <= '9');
+            result += safe ? c : '_';
+        }
+        return result.isEmpty() ? "spot" : result;
+    }
+
+    // A corrupt coordinate must never stop a file from loading; it simply
+    // becomes 0,0 (unknown) and the GUI falls back to the area name.
+    private double parseCoord(String text) {
+        try {
+            double value = Double.parseDouble(text.trim());
+            return Double.isNaN(value) || Double.isInfinite(value) ? 0.0 : value;
+        } catch (RuntimeException e) {
+            return 0.0;
         }
     }
 
@@ -40,10 +161,16 @@ public class FileManager {
         loadLines("users.txt", new LineHandler() {
             public void handle(String line, BaliEcoManager m) {
                 String[] parts = line.split("\\|", -1);
+                // Old files have 5 fields (ROLE|UserID|Name|Points|Level);
+                // after the auth migration every line has 7, ending in
+                // |passwordSalt|passwordHash. split with -1 keeps trailing
+                // empty fields, so a legacy-less line reads as
+                // ...|0|1|| - parts.length 7, both extras "".
                 if (parts.length >= 5) {
-                    // ROLE|UserID|Name|Points|Level
+                    String salt = parts.length >= 7 ? parts[5].trim() : "";
+                    String hash = parts.length >= 7 ? parts[6].trim() : "";
                     User user = createUser(parts[0], parts[1], parts[2],
-                            Integer.parseInt(parts[3]));
+                            Integer.parseInt(parts[3]), salt, hash);
                     if (user != null) {
                         m.addLoadedUser(user);
                     }
@@ -52,58 +179,56 @@ public class FileManager {
         }, manager);
     }
 
-    private User createUser(String role, String userId, String name, int points) {
+    // Builds the role subclass, then attaches stored credentials. The four
+    // subclasses stay untouched (Member 1 ownership: they only forward the
+    // 3-arg super(...)), so credentials go through setPasswordCredentials.
+    // Empty salt/hash = legacy account with no password yet (first login
+    // sets one); the model normalises null, so hand-edited files are safe.
+    private User createUser(String role, String userId, String name, int points,
+            String passwordSalt, String passwordHash) {
+        User user;
         if ("LOCAL".equals(role)) {
-            return new LocalVolunteer(userId, name, points);
+            user = new LocalVolunteer(userId, name, points);
+        } else if ("TOURIST".equals(role)) {
+            user = new TouristVolunteer(userId, name, points);
+        } else if ("ORGANIZER".equals(role)) {
+            user = new Organizer(userId, name, points);
+        } else if ("GOV".equals(role)) {
+            user = new GovEmployee(userId, name, points);
+        } else {
+            return null;
         }
-        if ("TOURIST".equals(role)) {
-            return new TouristVolunteer(userId, name, points);
-        }
-        if ("ORGANIZER".equals(role)) {
-            return new Organizer(userId, name, points);
-        }
-        if ("GOV".equals(role)) {
-            return new GovEmployee(userId, name, points);
-        }
-        return null;
+        user.setPasswordCredentials(passwordSalt, passwordHash);
+        return user;
     }
 
     private void loadSpots(BaliEcoManager manager) {
         loadLines("spots.txt", new LineHandler() {
             public void handle(String line, BaliEcoManager m) {
                 String[] parts = line.split("\\|", -1);
-                BaliSpot spot = null;
-                if ("BIN".equals(parts[0]) && parts.length >= 6) {
-                    // BIN|SpotID|AreaName|Description|BinCategories|NONE[|Lat|Lng]
-                    // Tolerates both old 6-field and new 8-field lines:
-                    // missing coordinates mean "unknown location" (0,0).
-                    spot = new BinSpot(parts[1], parts[2], parts[3], parts[4],
-                            partAsCoordinate(parts, 6), partAsCoordinate(parts, 7));
-                } else if ("DIRTY".equals(parts[0]) && parts.length >= 7) {
-                    // DIRTY|SpotID|AreaName|Description|ReportedByUserID|Status|PhotoFileName[|Lat|Lng]
-                    // Tolerates both old 7-field and new 9-field lines.
-                    spot = new DirtySpot(parts[1], parts[2], parts[3],
-                            parts[4], parts[5], parts[6],
-                            partAsCoordinate(parts, 7), partAsCoordinate(parts, 8));
-                }
-                if (spot != null) {
-                    m.addLoadedSpot(spot);
+                // Old files have 6 (BIN) or 7 (DIRTY) fields; files written
+                // after the map redesign add |lat|lng at the end (8 / 9):
+                // missing coordinates mean "unknown location" (0,0).
+                if (parts.length >= 6) {
+                    BaliSpot spot;
+                    if ("BIN".equals(parts[0])) {
+                        double lat = parts.length >= 8 ? parseCoord(parts[6]) : 0.0;
+                        double lng = parts.length >= 8 ? parseCoord(parts[7]) : 0.0;
+                        spot = new BinSpot(parts[1], parts[2], parts[3], parts[4], lat, lng);
+                    } else if ("DIRTY".equals(parts[0]) && parts.length >= 7) {
+                        double lat = parts.length >= 9 ? parseCoord(parts[7]) : 0.0;
+                        double lng = parts.length >= 9 ? parseCoord(parts[8]) : 0.0;
+                        spot = new DirtySpot(parts[1], parts[2], parts[3],
+                                parts[4], parts[5], parts[6], lat, lng);
+                    } else {
+                        spot = null;
+                    }
+                    if (spot != null) {
+                        m.addLoadedSpot(spot);
+                    }
                 }
             }
         }, manager);
-    }
-
-    // Reads parts[index] as a coordinate, returning 0.0 (= unknown
-    // location) when the field is absent (old file width) or not a number.
-    private double partAsCoordinate(String[] parts, int index) {
-        if (index >= parts.length) {
-            return 0.0;
-        }
-        try {
-            return Double.parseDouble(parts[index]);
-        } catch (NumberFormatException e) {
-            return 0.0;
-        }
     }
 
     private void loadEvents(BaliEcoManager manager) {
@@ -111,11 +236,12 @@ public class FileManager {
             public void handle(String line, BaliEcoManager m) {
                 String[] parts = line.split("\\|", -1);
                 if (parts.length >= 7) {
-                    // EventID|Title|Category|Date|MaxCap|ParticipantCount|P1,P2[|Lat|Lng]
+                    // EventID|Title|Category|Date|MaxCap|Count|P1,P2[|lat|lng]
                     // Tolerates both old 7-field and new 9-field lines.
+                    double lat = parts.length >= 9 ? parseCoord(parts[7]) : 0.0;
+                    double lng = parts.length >= 9 ? parseCoord(parts[8]) : 0.0;
                     CleanupEvent event = new CleanupEvent(parts[0], parts[1], parts[2],
-                            parts[3], Integer.parseInt(parts[4]),
-                            partAsCoordinate(parts, 7), partAsCoordinate(parts, 8));
+                            parts[3], Integer.parseInt(parts[4]), lat, lng);
                     String csv = parts[6];
                     if (!"NONE".equals(csv) && !csv.isEmpty()) {
                         // rebuild the participant list from the comma-separated

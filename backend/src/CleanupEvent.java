@@ -3,6 +3,9 @@
 // A group cleanup event (e.g. "Beach cleanup at Kuta"). Participants
 // are stored in a PLAIN fixed-size array with a separate counter,
 // exactly as taught in WIX1002 Ch.5 (no ArrayList allowed).
+//
+// An event also has a location so the map can show where the meeting
+// point is; 0,0 means "no location picked".
 public class CleanupEvent {
     // Basic event information.
     private String eventId;        // unique ID, e.g. "E001"
@@ -10,8 +13,8 @@ public class CleanupEvent {
     private String category;       // e.g. "Beach"
     private String date;           // e.g. "2026-12-04"
     private int maxCapacity;       // maximum number of participants
-    private double latitude;       // decimal degrees, 0.0 = unknown
-    private double longitude;      // decimal degrees, 0.0 = unknown
+    private double latitude;       // meeting point (-90..90)
+    private double longitude;      // meeting point (-180..180)
     // Plain array + counter (Ch.5): the array is created at full size,
     // participantCount records how many slots are actually used.
     private String[] participantIds;
@@ -20,7 +23,8 @@ public class CleanupEvent {
     // Constructor sets the event info and creates an EMPTY
     // participant array sized to the maximum capacity. Location
     // parameters come after maxCapacity so the earlier parameters keep
-    // their positions for every existing caller.
+    // their positions for every existing caller; an invalid pair is
+    // normalised to (0,0) = unknown meeting point.
     public CleanupEvent(String eventId, String title, String category, String date,
                         int maxCapacity, double latitude, double longitude) {
         this.eventId = eventId;
@@ -28,10 +32,15 @@ public class CleanupEvent {
         this.category = category;
         this.date = date;
         this.maxCapacity = maxCapacity;
-        this.latitude = latitude;
-        this.longitude = longitude;
         this.participantIds = new String[maxCapacity];  // fixed-size plain array
         this.participantCount = 0;                      // nobody has joined yet
+        if (BaliSpot.isValidCoordinate(latitude, longitude)) {
+            this.latitude = latitude;
+            this.longitude = longitude;
+        } else {
+            this.latitude = 0.0;
+            this.longitude = 0.0;
+        }
     }
 
     // ---- Getters for the event fields ----
@@ -43,6 +52,7 @@ public class CleanupEvent {
     public double getLatitude() { return latitude; }
     public double getLongitude() { return longitude; }
     public int getParticipantCount() { return participantCount; }
+    public boolean hasLocation() { return BaliSpot.isValidCoordinate(latitude, longitude); }
 
     // Loops through only the USED part of the array and checks
     // (case-insensitively) whether this user already joined.
@@ -73,7 +83,7 @@ public class CleanupEvent {
     // Joins all participant IDs into one comma-separated string
     // using plain string concatenation "+" (Ch.2). Returns "NONE"
     // when the event has no participants yet, so the saved line
-    // always has 7 fields.
+    // always has the same number of fields.
     public String getParticipantsCsv() {
         if (participantCount == 0) {
             return "NONE";
@@ -88,10 +98,11 @@ public class CleanupEvent {
         return joined;
     }
 
-    // One pipe-separated line for events.txt. MaxCap stays field 4 and
-    // Count field 5 because the C# events page reads seats from those
-    // positions; the two coordinate fields are APPENDED at the very end
-    // only, so old 7-field lines still load.
+    // One pipe-separated line for events.txt:
+    //   EventID|Title|Category|Date|MaxCap|Count|P1,P2|lat|lng   (9 fields)
+    // MaxCap stays field 4 and Count field 5 because the C# events page
+    // reads seats from those exact positions; the two coordinate fields
+    // are APPENDED at the very end only, so old 7-field lines still load.
     public String toFileString() {
         return eventId + "|" + title + "|" + category + "|" + date + "|"
                 + maxCapacity + "|" + participantCount + "|" + getParticipantsCsv()

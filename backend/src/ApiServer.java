@@ -2,7 +2,11 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
@@ -22,6 +26,12 @@ import exceptions.UnauthorizedAccessException;
 // Uses Java's built-in com.sun.net.httpserver.HttpServer (no external JARs)
 // on http://localhost:8080. Every endpoint is listed in API_CONTRACT.md.
 //
+// Authentication (public-auth hardening): /api/login takes a password and
+// returns a 24-hour session token; every state-changing endpoint resolves
+// the caller from token=, EXCEPT that the legacy bare userId= is still
+// honoured while the server is bound to localhost (ConsoleMenu, SmokeTest
+// and local demos). Token failures return ERROR|UnauthorizedAccessException.
+//
 // Response formats (plain text, UTF-8):
 //   OK|field1|field2...                single-line success
 //   line1\nline2...  or  EMPTY         list endpoints
@@ -33,9 +43,29 @@ import exceptions.UnauthorizedAccessException;
 public class ApiServer {
     public static final int PORT = 8080;
 
+    // SERVER_HOST in config.txt decides who can reach the app:
+    //   absent / "localhost"  -> this machine only (the default demo setup)
+    //   "0.0.0.0"             -> every device on the LAN, e.g. phones on the
+    //                            same Wi-Fi opening http://<this-pc-ip>:8080/
+    // A missing or unreadable config.txt keeps the safe default.
+    private static final String CONFIG_FILE = "config.txt";
+    private static final String DEFAULT_HOST = "localhost";
+
     private BaliEcoManager manager;
     private AIHelper aiHelper;
     private HttpServer server;
+
+    // Set in start(): true when the server is bound to localhost (the
+    // default demo setup). While true, state-changing endpoints still accept
+    // the legacy bare userId= (ConsoleMenu-era clients, SmokeTest, local
+    // demos). On any other bind (0.0.0.0 = LAN/public) the bypass is OFF and
+    // every state-changing call must carry a valid token=.
+    private boolean localhostOnly = true;
+
+    // Every token-auth failure (missing, invalid or expired token) replies
+    // with this same message, so an attacker cannot probe token validity.
+    private static final String SESSION_REQUIRED =
+            "Session expired or not logged in - please login again";
 
     public ApiServer(BaliEcoManager manager, AIHelper aiHelper) {
         this.manager = manager;
@@ -45,20 +75,59 @@ public class ApiServer {
     // Opens port 8080 and starts listening. Returns immediately; the server
     // keeps running on its own background thread.
     public void start() throws IOException {
-        server = HttpServer.create(new InetSocketAddress("localhost", PORT), 0);
+        String host = readHostConfig();
+        localhostOnly = host.equals(DEFAULT_HOST);
+        server = HttpServer.create(new InetSocketAddress(host, PORT), 0);
         server.createContext("/api/", new ApiHandler());
+        // The web frontend lives in frontend/web/ and is served at "/" so the
+        // whole app runs from one port: http://localhost:8080/  ("/api/" is
+        // more specific, so endpoints are unaffected).
+        server.createContext("/", new StaticServer("frontend/web"));
         // 4 worker threads: a slow /api/askAI call (up to ~38 s) must not
         // freeze the other GUI buttons. The plain arrays stay safe because
         // every non-AI request locks the manager (see ApiHandler.handle).
         server.setExecutor(Executors.newFixedThreadPool(4));
         server.start();
-        System.out.println("[ApiServer] Running at http://localhost:" + PORT + "/api/");
+        System.out.println("[ApiServer] Running at http://" + host + ":" + PORT + "/api/");
+        System.out.println("[ApiServer] Web app served at http://" + host + ":" + PORT + "/");
+        if (!host.equals(DEFAULT_HOST)) {
+            System.out.println("[ApiServer] Other devices on the network can open the app");
+            System.out.println("[ApiServer] at this machine's IP, port " + PORT + ".");
+        }
     }
 
     public void stop() {
         if (server != null) {
             server.stop(0);
             System.out.println("[ApiServer] Stopped.");
+        }
+    }
+
+    // Reads SERVER_HOST from config.txt. Any problem (file missing, key
+    // absent, blank value, read error) falls back to the safe default so a
+    // missing config can never accidentally expose the app to the network.
+    private String readHostConfig() {
+        BufferedReader reader = null;
+        try {
+            File file = new File(CONFIG_FILE);
+            if (!file.exists()) { return DEFAULT_HOST; }
+            reader = new BufferedReader(new FileReader(file));
+            String line = reader.readLine();
+            while (line != null) {
+                line = line.trim();
+                if (line.startsWith("SERVER_HOST=")) {
+                    String value = line.substring("SERVER_HOST=".length()).trim();
+                    return value.isEmpty() ? DEFAULT_HOST : value;
+                }
+                line = reader.readLine();
+            }
+            return DEFAULT_HOST;
+        } catch (Exception e) {
+            return DEFAULT_HOST;
+        } finally {
+            if (reader != null) {
+                try { reader.close(); } catch (Exception ignored) { }
+            }
         }
     }
 
@@ -70,6 +139,17 @@ public class ApiServer {
         public void handle(HttpExchange exchange) throws IOException {
             String path = exchange.getRequestURI().getPath();
             String query = exchange.getRequestURI().getRawQuery();
+            // /api/photo can answer with raw image bytes, so it bypasses the
+            // text-only reply path below.
+            if (path.equals("/api/photo")) {
+                try {
+                    handlePhoto(exchange, query);
+                } catch (Exception e) {
+                    sendText(exchange, error("ServerError",
+                            e.getClass().getSimpleName() + ": " + e.getMessage()));
+                }
+                return;
+            }
             String response;
             try {
                 if (path.equals("/api/askAI")) {
@@ -77,6 +157,10 @@ public class ApiServer {
                     // arrays, so it runs WITHOUT locking the manager and
                     // other requests are served by the other worker threads.
                     response = askAI(query);
+                } else if (path.equals("/api/verifyPhoto")) {
+                    // Same reason: the vision call is slow, so the manager is
+                    // locked only for the two short lookups inside.
+                    response = verifyPhoto(query);
                 } else {
                     // ConsoleMenu runs on the main thread and uses the same
                     // manager, so both sides lock it before touching the arrays.
@@ -112,58 +196,119 @@ public class ApiServer {
         if (path.equals("/api/logTrash"))     return logTrash(query);
         if (path.equals("/api/pendingCount")) return pendingCount();
         if (path.equals("/api/report"))       return report(query);
+        if (path.equals("/api/logout"))       return logout(query);
         return error("NotFound", "Unknown endpoint " + path);
+    }
+
+    // ======================= auth resolution =======================
+
+    // Resolves who is making a state-changing call: a valid token wins;
+    // otherwise a bare userId= is honoured ONLY while bound to localhost
+    // (ConsoleMenu, SmokeTest, local demos). Returns the userId, or null
+    // when the caller must be rejected with ERROR|UnauthorizedAccessException.
+    private String resolveUser(String query) {
+        String token = param(query, "token");
+        if (!token.isEmpty()) {
+            String userId = manager.resolveSession(token);
+            if (userId != null) {
+                return userId;
+            }
+            return null;
+        }
+        if (localhostOnly) {
+            String userId = id(query, "userId");
+            if (!userId.isEmpty() && manager.findUserById(userId) != null) {
+                return userId;
+            }
+        }
+        return null;
     }
 
     // ======================= endpoint methods =======================
 
-    // GET /api/login?userId=U001
+    // GET /api/login?userId=U001&password=...
+    // Verifies the password (authenticate) and issues a 24-hour session
+    // token. The reply gains one trailing field: the token.
+    // A legacy account (no stored password yet) silently stores the offered
+    // password on this first successful login - self-service migration.
     private String login(String query) {
         String userId = id(query, "userId");
-        User user = manager.findUserById(userId);
-        if (user == null) {
+        if (userId.isEmpty()) {
             return error("NotFound", "User not found");
         }
+        String password = param(query, "password");
+        User user = manager.authenticate(userId, password);
+        if (user == null) {
+            // Unknown ID and wrong password answer identically so an
+            // attacker cannot probe which IDs exist.
+            return error("InvalidInput", "Invalid user ID or password");
+        }
+        String token = manager.createSession(user.getUserId());
+        if (token == null) {
+            return error("ServerError", "Could not create a session");
+        }
         return "OK|" + user.getRole() + "|" + user.getUserId() + "|" + user.getName()
-                + "|" + user.getPoints() + "|" + user.getLevel() + "|" + user.getBadgeName();
+                + "|" + user.getPoints() + "|" + user.getLevel() + "|" + user.getBadgeName()
+                + "|" + token;
     }
 
-    // GET /api/register?name=...&role=LOCAL
+    // POST /api/logout?token=...  -> OK|Logged out
+    // Revokes one session. An unknown token also replies OK: logging out
+    // twice, or after a restart, is never an error worth showing a user.
+    private String logout(String query) {
+        manager.invalidateSession(param(query, "token"));
+        return "OK|Logged out";
+    }
+
+    // GET /api/register?name=...&role=LOCAL&password=...
+    // The password minimum (6 characters) is enforced here so the client
+    // gets a specific error message, not just "registration failed".
     private String register(String query) {
         String name = param(query, "name");
         String role = param(query, "role").toUpperCase();
+        String password = param(query, "password");
         if (name.isEmpty()) {
             return error("InvalidInput", "Name is required");
         }
         if (!isValidRole(role)) {
             return error("InvalidInput", "Invalid role");
         }
-        User user = manager.registerUser(name, role);
+        if (password.length() < 6) {
+            return error("InvalidInput", "Password must be at least 6 characters");
+        }
+        User user = manager.registerUser(name, role, password);
         if (user == null) {
             return error("InvalidInput", "Invalid role");
         }
         return "OK|" + user.getUserId() + "|Registered successfully";
     }
 
-    // GET /api/addBin?userId=...&area=...&desc=...&bins=...
+    // GET /api/addBin?token=...&area=...&desc=...&bins=...
     private String addBin(String query) {
+        String userId = resolveUser(query);
+        if (userId == null) {
+            return error("UnauthorizedAccessException", SESSION_REQUIRED);
+        }
         String area = param(query, "area");
         String desc = param(query, "desc");
         if (area.isEmpty() || desc.isEmpty()) {
             return error("InvalidInput", "Area and description required");
         }
         try {
-            BinSpot spot = manager.addBinSpot(id(query, "userId"), area, desc,
-                    param(query, "bins"));
+            BinSpot spot = manager.addBinSpot(userId, area, desc,
+                    param(query, "bins"), coord(query, "lat"), coord(query, "lng"));
             return "OK|" + spot.getSpotId() + "|Bin spot added";
         } catch (UnauthorizedAccessException e) {
             return error("UnauthorizedAccessException", e.getMessage());
         }
     }
 
-    // GET /api/reportDirty?userId=...&area=...&desc=...
+    // GET /api/reportDirty?token=...&area=...&desc=...
     private String reportDirty(String query) {
-        String userId = id(query, "userId");
+        String userId = resolveUser(query);
+        if (userId == null) {
+            return error("UnauthorizedAccessException", SESSION_REQUIRED);
+        }
         String area = param(query, "area");
         String desc = param(query, "desc");
         // Check each reason separately: the manager returns null for BOTH
@@ -174,17 +319,33 @@ public class ApiServer {
         if (manager.findUserById(userId) == null) {
             return error("NotFound", "User not found");
         }
-        DirtySpot spot = manager.reportDirtySpot(userId, area, desc);
+        String photo = param(query, "photo");
+        // An explicit "clean" verdict from the vision model blocks the report
+        // here, not only in the GUI: the rule is the server's.
+        String verdict = manager.photoVerdict(photo);
+        if (verdict.startsWith("clean")) {
+            String detail = verdict.indexOf('|') >= 0
+                    ? verdict.substring(verdict.indexOf('|') + 1) : "";
+            return error("UnverifiedEvidenceException",
+                    "The AI saw no rubbish in this photo"
+                    + (detail.isEmpty() ? "" : ": " + detail));
+        }
+        DirtySpot spot = manager.reportDirtySpot(userId, area, desc,
+                photo, coord(query, "lat"), coord(query, "lng"));
         if (spot == null) {
             return error("InvalidInput", "Area and description required");
         }
         return "OK|" + spot.getSpotId() + "|Dirty spot reported";
     }
 
-    // GET /api/cleanSpot?userId=...&spotId=...&photo=...
+    // GET /api/cleanSpot?token=...&spotId=...&photo=...
     private String cleanSpot(String query) {
+        String userId = resolveUser(query);
+        if (userId == null) {
+            return error("UnauthorizedAccessException", SESSION_REQUIRED);
+        }
         try {
-            String result = manager.verifyDirtySpot(id(query, "userId"),
+            String result = manager.verifyDirtySpot(userId,
                     id(query, "spotId"), param(query, "photo"));
             if (result == null) {
                 return error("NotFound", "Dirty spot not found");
@@ -197,8 +358,12 @@ public class ApiServer {
         }
     }
 
-    // GET /api/createEvent?userId=...&title=...&category=...&date=...&maxCap=20
+    // GET /api/createEvent?token=...&title=...&category=...&date=...&maxCap=20
     private String createEvent(String query) {
+        String userId = resolveUser(query);
+        if (userId == null) {
+            return error("UnauthorizedAccessException", SESSION_REQUIRED);
+        }
         int maxCap;
         try {
             maxCap = Integer.parseInt(param(query, "maxCap"));
@@ -210,9 +375,10 @@ public class ApiServer {
             return error("InvalidInput", "Max capacity must be between 1 and 500");
         }
         try {
-            CleanupEvent event = manager.createEvent(id(query, "userId"),
+            CleanupEvent event = manager.createEvent(userId,
                     param(query, "title"), param(query, "category"),
-                    param(query, "date"), maxCap);
+                    param(query, "date"), maxCap,
+                    coord(query, "lat"), coord(query, "lng"));
             if (event == null) {
                 return error("InvalidInput", "Title, category and date are required");
             }
@@ -222,10 +388,14 @@ public class ApiServer {
         }
     }
 
-    // GET /api/joinEvent?userId=...&eventId=...
+    // GET /api/joinEvent?token=...&eventId=...
     private String joinEvent(String query) {
+        String userId = resolveUser(query);
+        if (userId == null) {
+            return error("UnauthorizedAccessException", SESSION_REQUIRED);
+        }
         try {
-            String result = manager.joinEvent(id(query, "userId"), id(query, "eventId"));
+            String result = manager.joinEvent(userId, id(query, "eventId"));
             if (result == null) {
                 return error("NotFound", "User or event not found");
             }
@@ -237,8 +407,12 @@ public class ApiServer {
         }
     }
 
-    // GET /api/logTrash?userId=...&eventId=...&type=Plastic&weight=4.5
+    // GET /api/logTrash?token=...&eventId=...&type=Plastic&weight=4.5
     private String logTrash(String query) {
+        String userId = resolveUser(query);
+        if (userId == null) {
+            return error("UnauthorizedAccessException", SESSION_REQUIRED);
+        }
         double weight;
         try {
             weight = Double.parseDouble(param(query, "weight"));
@@ -254,7 +428,7 @@ public class ApiServer {
             eventId = "NONE";   // trash collected outside an event
         }
         try {
-            String result = manager.logTrash(id(query, "userId"), eventId,
+            String result = manager.logTrash(userId, eventId,
                     param(query, "type"), weight);
             if (result == null) {
                 return error("NotFound", "User not found");
@@ -279,11 +453,15 @@ public class ApiServer {
         return "OK|" + pending;
     }
 
-    // GET /api/report?userId=U003  (Event Organizers only)
+    // GET /api/report?token=...  (Event Organizers only)
     // Writes data/cleanup_report.txt and returns each report line as a field:
     //   OK|Total trash collected: 24.5 kg|Cleaned spots: 1|Top volunteer: ...
     private String report(String query) {
-        User user = manager.findUserById(id(query, "userId"));
+        String userId = resolveUser(query);
+        if (userId == null) {
+            return error("UnauthorizedAccessException", SESSION_REQUIRED);
+        }
+        User user = manager.findUserById(userId);
         if (user == null || !user.getRole().equals("ORGANIZER")) {
             return error("UnauthorizedAccessException",
                     "Only Event Organizers can generate impact reports");
@@ -306,6 +484,134 @@ public class ApiServer {
             System.out.println("[ApiServer] AI offline: " + e.getMessage());
             return "FALLBACK|" + AIHelper.FALLBACK_MESSAGE;
         }
+    }
+
+    // GET /api/verifyPhoto?token=...&name=S002_1732000123.jpg
+    // -> OK|rubbish|plastic bottles on the sand
+    //    OK|clean|empty footpath
+    //    OK|unsure|too dark
+    //    FALLBACK|<advice>   (AI offline - the report is still accepted)
+    // The verdict is remembered against the photo name so /api/reportDirty
+    // can enforce it. Token/user resolution happens inside the short
+    // synchronized block because this handler runs without the manager
+    // lock while the (slow) vision call is in flight.
+    private String verifyPhoto(String query) {
+        String name = param(query, "name");
+        byte[] bytes;
+        synchronized (manager) {
+            String userId = resolveUser(query);
+            if (userId == null) {
+                return error("UnauthorizedAccessException", SESSION_REQUIRED);
+            }
+            bytes = manager.readSpotPhoto(name);
+        }
+        if (bytes == null) {
+            return error("NotFound", "No such photo");
+        }
+        try {
+            String verdict = aiHelper.checkPhoto(bytes, name);
+            synchronized (manager) {
+                manager.recordPhotoVerdict(name, verdict);
+            }
+            System.out.println("[ApiServer] /api/verifyPhoto " + name + " -> " + verdict);
+            return "OK|" + verdict;
+        } catch (AIServiceException e) {
+            System.out.println("[ApiServer] Photo check offline: " + e.getMessage());
+            return "FALLBACK|" + AIHelper.FALLBACK_MESSAGE;
+        }
+    }
+
+    // ======================= photo endpoints =======================
+
+    // GET  /api/photo?name=S002_1732000123.jpg  -> raw jpg/png bytes
+    // POST /api/photo?token=...                 -> body is the image
+    private void handlePhoto(HttpExchange exchange, String query) throws IOException {
+        if ("POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            synchronized (manager) {
+                String userId = resolveUser(query);
+                if (userId == null) {
+                    sendText(exchange, error("UnauthorizedAccessException", SESSION_REQUIRED));
+                    return;
+                }
+            }
+            byte[] bytes = readBody(exchange);
+            if (bytes == null) {
+                sendText(exchange, error("InvalidInput", "Photo too large"));
+                return;
+            }
+            String name = manager.storeSpotPhoto(bytes, resolvedPhotoUserId(query));
+            if (name == null) {
+                sendText(exchange, error("InvalidInput",
+                        "Unsupported photo format (jpg or png only)"));
+                return;
+            }
+            System.out.println("[ApiServer] /api/photo POST -> OK|" + name);
+            sendText(exchange, "OK|" + name);
+            return;
+        }
+
+        String name = param(query, "name");
+        byte[] bytes = manager.readSpotPhoto(name);
+        if (bytes == null) {
+            sendText(exchange, error("NotFound", "No such photo"));
+            return;
+        }
+        System.out.println("[ApiServer] /api/photo GET -> " + name
+                + " (" + bytes.length + " bytes)");
+        sendBytes(exchange, bytes, contentTypeFor(name));
+    }
+
+    private String contentTypeFor(String name) {
+        String lower = name == null ? "" : name.toLowerCase();
+        return lower.endsWith(".png") ? "image/png" : "image/jpeg";
+    }
+
+    // The uploaded photo's stored file name is prefixed with the uploader's
+    // ID; this resolves it AFTER the auth check above passed (the resolve
+    // call must sit inside a manager lock, which the auth block provides).
+    private String resolvedPhotoUserId(String query) {
+        String token = param(query, "token");
+        if (!token.isEmpty()) {
+            String byToken = manager.resolveSession(token);
+            if (byToken != null) {
+                return byToken;
+            }
+        }
+        return localhostOnly ? id(query, "userId") : "";
+    }
+
+    // Reads the POST body into a plain byte[], refusing anything larger than
+    // the 5 MB photo limit. No java.util collections are used.
+    private byte[] readBody(HttpExchange exchange) throws IOException {
+        byte[] buffer = new byte[8192];
+        byte[] data = new byte[0];
+        int total = 0;
+        int read;
+        InputStream in = exchange.getRequestBody();
+        while ((read = in.read(buffer)) != -1) {
+            if (total + read > FileManager.MAX_PHOTO_BYTES) {
+                return null;
+            }
+            byte[] grown = new byte[total + read];
+            for (int i = 0; i < total; i++) {
+                grown[i] = data[i];
+            }
+            for (int i = 0; i < read; i++) {
+                grown[total + i] = buffer[i];
+            }
+            data = grown;
+            total += read;
+        }
+        return data;
+    }
+
+    private void sendBytes(HttpExchange exchange, byte[] bytes, String contentType)
+            throws IOException {
+        exchange.getResponseHeaders().set("Content-Type", contentType);
+        exchange.sendResponseHeaders(200, bytes.length);
+        OutputStream out = exchange.getResponseBody();
+        out.write(bytes);
+        out.close();
     }
 
     // ======================= helper methods =======================
@@ -336,6 +642,24 @@ public class ApiServer {
     // GUI still matches - same behaviour as the console menu.
     private String id(String query, String name) {
         return param(query, name).toUpperCase();
+    }
+
+    // Latitude/longitude are optional: a missing or broken value becomes 0,0
+    // (unknown) so a bad GPS reading never fails a whole report.
+    private double coord(String query, String name) {
+        String text = param(query, name);
+        if (text.isEmpty()) {
+            return 0.0;
+        }
+        try {
+            double value = Double.parseDouble(text);
+            if (Double.isNaN(value) || Double.isInfinite(value)) {
+                return 0.0;
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
     }
 
     private boolean isValidRole(String role) {

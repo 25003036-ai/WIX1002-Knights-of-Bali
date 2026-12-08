@@ -2,7 +2,11 @@
 // Written by Member 1 (Data Model Architect).
 // A location that a volunteer reported as dirty. It tracks who
 // reported it, whether it is still dirty or already cleaned,
-// and the path of the evidence photo.
+// and the photo evidence.
+//
+// The photo is stored as a FILE NAME inside data/photos/, never as an
+// absolute Windows path: another user's machine can then download it
+// through /api/photo?name=... .
 public class DirtySpot extends BaliSpot {
     // Extra fields only dirty spots have.
     private String reportedByUserId;       // who reported this dirty place
@@ -47,23 +51,16 @@ public class DirtySpot extends BaliSpot {
         return "Status: " + status + " (Reported by: " + reportedByUserId + ")";
     }
 
-    // One pipe-separated line for spots.txt. The "DIRTY" prefix
-    // tells Member 2's file reader to rebuild this as a DirtySpot.
-    // The photo field may be EMPTY for a pending spot (the reader relies
-    // on split("\\|", -1) keeping that empty column). The two trailing
-    // coordinate fields are appended at the end only, so old 7-field
-    // lines still load.
+    // One pipe-separated line for spots.txt:
+    //   DIRTY|SpotID|Area|Desc|Reporter|Status|Photo|lat|lng   (9 fields)
+    // The photo field may be EMPTY for a pending spot (the reader relies on
+    // split("\\|", -1) keeping that empty column, so the coordinates stay at
+    // indexes 7 and 8). The two trailing coordinate fields are appended at
+    // the end only, so old 7-field lines still load.
     @Override
     public String toFileString() {
         return "DIRTY|" + getSpotId() + "|" + getAreaName() + "|" + getDescription()
                 + "|" + reportedByUserId + "|" + status + "|" + evidencePhotoFileName
                 + "|" + coord(getLatitude()) + "|" + coord(getLongitude());
-    }
-
-    // Six-decimal text for one coordinate value, e.g. -8.690500.
-    // Locale.US keeps the decimal point a "." on every machine so the
-    // pipe-delimited line always parses back with Double.parseDouble.
-    private String coord(double value) {
-        return String.format(java.util.Locale.US, "%.6f", value);
     }
 }

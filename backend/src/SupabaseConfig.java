@@ -1,10 +1,12 @@
 // ==================== SupabaseConfig.java ====================
-// Reads the optional Supabase settings from config.txt, using the same
-// tolerant key=value parsing style as AIHelper (blank lines skipped,
-// values trimmed, missing file fine). The whole class never throws: no
-// config.txt, half-configured keys, or an unreadable file all resolve
-// to enabled() == false, and the app then runs purely file-based
-// (the original WIX1002 behaviour).
+// Reads the optional Supabase settings from config.txt (or, when absent
+// there, the committed defaults in config.example.txt — they carry the
+// team's public Supabase project so a fresh clone syncs out of the box),
+// using the same tolerant key=value parsing style as AIHelper (blank
+// lines skipped, values trimmed, missing file fine). The whole class
+// never throws: no config at all, half-configured keys, or an unreadable
+// file all resolve to enabled() == false, and the app then runs purely
+// file-based (the original WIX1002 behaviour).
 public final class SupabaseConfig {
     private final String url;
     private final String anonKey;
@@ -16,11 +18,23 @@ public final class SupabaseConfig {
         this.anonKey = anonKey;
     }
 
-    // Parses config.txt once. Absent/blank/paste-placeholder values mean
-    // "not configured" (enabled() false), never an error.
+    // Parses config.txt once. When config.txt does not exist AT ALL (a
+    // fresh clone on another device), the committed defaults in
+    // config.example.txt apply - they carry the team's public Supabase
+    // project so sync works out of the box. A config.txt that EXISTS
+    // always wins wholesale: its keys are used as-is, so a URL-only or
+    // empty config.txt means "off" (the documented way to disable sync).
     public static SupabaseConfig load() {
         String url = readValue("SUPABASE_URL");
         String key = readValue("SUPABASE_ANON_KEY");
+        if (!new java.io.File("config.txt").exists()) {
+            if (url == null) {
+                url = readValueFrom("config.example.txt", "SUPABASE_URL");
+            }
+            if (key == null) {
+                key = readValueFrom("config.example.txt", "SUPABASE_ANON_KEY");
+            }
+        }
         return new SupabaseConfig(url == null ? "" : url, key == null ? "" : key);
     }
 
@@ -40,7 +54,13 @@ public final class SupabaseConfig {
     // key=value lookup over config.txt: null when the file or the key is
     // missing. '#' comment lines and blanks are skipped like AIHelper.
     private static String readValue(String key) {
-        java.io.File file = new java.io.File("config.txt");
+        return readValueFrom("config.txt", key);
+    }
+
+    // Same lookup for any file (config.txt or the committed
+    // config.example.txt defaults).
+    private static String readValueFrom(String fileName, String key) {
+        java.io.File file = new java.io.File(fileName);
         if (!file.exists()) {
             return null;
         }

@@ -364,10 +364,22 @@ public class SmokeTest {
                 && "https://abcd1234.supabase.co".equals(cfgFull.url()));
         writeFile("config.txt", "SUPABASE_URL=https://abcd1234.supabase.co\n");
         SupabaseConfig cfgHalf = SupabaseConfig.load();
-        check("url only -> disabled", !cfgHalf.enabled());
+        check("url only (no key) -> disabled, no throw", !cfgHalf.enabled());
+        // empty config.txt blocks the config.example.txt fallback: the
+        // committed defaults only apply when config.txt has no such keys
+        // at all, so deleting the section there is how sync turns off.
+        writeFile("config.txt", "# sync deliberately off\n");
+        SupabaseConfig cfgOff = SupabaseConfig.load();
+        check("empty config.txt -> disabled (fallback blocked)", !cfgOff.enabled());
+        // fresh-clone scenario: no config.txt at all -> the committed
+        // public defaults in config.example.txt keep sync enabled.
         deleteFile("config.txt");
-        SupabaseConfig cfgNone = SupabaseConfig.load();
-        check("no config.txt -> disabled, no throw", !cfgNone.enabled());
+        SupabaseConfig cfgFallback = SupabaseConfig.load();
+        check("no config.txt -> falls back to config.example.txt defaults",
+                cfgFallback.enabled() && cfgFallback.url().endsWith(".supabase.co"));
+        // tests that need sync off delete config.example.txt keys too
+        // by writing a local override; restore the real state below.
+        restoreExampleConfig();
 
         // 11. sync journal: pipe escaping round-trip, FIFO consumption, and
         //     concurrent appends from 4 threads keep every line intact.
@@ -444,6 +456,24 @@ public class SmokeTest {
         java.io.File f = new java.io.File(path);
         if (f.exists()) {
             f.delete();
+        }
+    }
+
+    // Safety net: this file is COMMITTED now (it carries the public
+    // Supabase defaults), so the smoke test must never leave a modified
+    // copy behind. If it somehow does not match git's version, this is a
+    // no-op restore of the shipped content.
+    static void restoreExampleConfig() {
+        java.io.File f = new java.io.File("config.example.txt");
+        if (!f.exists()) {
+            try {
+                writeFile("config.example.txt",
+                        "API_KEY=PASTE_YOUR_KEY_HERE\n"
+                        + "SUPABASE_URL=https://befhyohlrlmtdytvizbv.supabase.co\n"
+                        + "SUPABASE_ANON_KEY=sb_publishable_Ec1NbHP-cfFtMb2vdC5maw_wHQcxlYO\n");
+            } catch (Exception e) {
+                System.err.println("Warning: could not restore config.example.txt");
+            }
         }
     }
 

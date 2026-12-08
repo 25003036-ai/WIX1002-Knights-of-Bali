@@ -69,3 +69,20 @@ create table if not exists trash_logs (
 insert into storage.buckets (id, name, public)
 values ('photos', 'photos', true)
 on conflict (id) do nothing;
+
+-- Storage access policies: the app talks to the bucket with the
+-- publishable/anon key (the Java backend is the business-rule gatekeeper,
+-- the cloud is a shared mirror), so anon/authenticated may read, write,
+-- update and delete objects in the photos bucket.
+create policy "photos public write"  on storage.objects for insert to anon, authenticated with check (bucket_id = 'photos');
+create policy "photos public update" on storage.objects for update to anon, authenticated using (bucket_id = 'photos');
+create policy "photos public read"   on storage.objects for select to anon, authenticated using (bucket_id = 'photos');
+create policy "photos public delete" on storage.objects for delete to anon, authenticated using (bucket_id = 'photos');
+
+-- Realtime: broadcast every change on the sync tables so the web map's
+-- pins update on all connected machines instantly (sync.js subscribes to
+-- postgres_changes on spots).
+alter publication supabase_realtime add table public.users;
+alter publication supabase_realtime add table public.spots;
+alter publication supabase_realtime add table public.events;
+alter publication supabase_realtime add table public.trash_logs;

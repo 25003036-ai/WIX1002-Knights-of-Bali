@@ -131,18 +131,23 @@ public class OfflineSyncTest {
 
     // Global constraint: no config -> attach() returns DISABLED and the
     // whole app still runs (writes save, nothing queues, no throw).
-    static void testDisabledManagerIsNoOp() {
+    static void testDisabledManagerIsNoOp() throws Exception {
         System.out.println("=== offline test: disabled manager is a no-op ===");
         freshData();
+        // Simulate "sync fully off": an EMPTY config.txt disables the
+        // layer even though config.example.txt now carries committed
+        // defaults (config.txt overrides; zero keys = off).
+        SmokeTest.writeFile("config.txt", "# sync deliberately off\n");
         FileManager fm = new FileManager();
         BaliEcoManager m = new BaliEcoManager(fm);
         SyncManager sync = SyncManager.attach(m, fm);
-        check("attach with no config -> DISABLED", sync == SyncManager.DISABLED);
+        check("attach with empty config.txt -> DISABLED", sync == SyncManager.DISABLED);
         User u = m.registerUser("Disabled Tester", "LOCAL", "pass123");
         check("register still works with DISABLED sync", u != null);
         sync.recordChange("users", "U001", "{}", "");
         check("recordChange on DISABLED is a no-op", sync.pendingCount() == 0);
         check("isOnline false when disabled", !sync.isOnline());
+        SmokeTest.deleteFile("config.txt");
     }
 
     // Offline heartbeat: recordChange queues, one cycle does nothing.

@@ -15,11 +15,14 @@ API_KEY=PASTE_YOUR_KEY_HERE
 #    networks you trust.
 # SERVER_HOST=0.0.0.0
 
-# 6. Optional: shared cloud sync via Supabase (free tier is enough).
-#    Follow docs/supabase/setup.md, then paste your Project URL and the
-#    "anon public" key here. All users then see the same map (a spot the
-#    government marked CLEANED disappears for everyone), while the app
-#    keeps working offline on the data/*.txt files and syncs on reconnect.
-#    Delete these lines to run purely file-based (default).
-# SUPABASE_URL=PASTE_YOUR_PROJECT_URL_HERE
-# SUPABASE_ANON_KEY=PASTE_YOUR_ANON_KEY_HERE
+# 6. Shared cloud sync via Supabase. These values are PUBLIC by design
+#    (the publishable key ships in every web browser that opens the app;
+#    it is not a secret like the ILMU API key above), so they are safe to
+#    commit. They are already filled in with the team's Supabase project:
+#    any device that clones this repo syncs out of the box - register,
+#    report and clean spots and they appear in the cloud for every user.
+#    The app still works fully offline on the data/*.txt files and syncs
+#    when the network returns. Delete these lines to run purely
+#    file-based (config.txt always overrides these defaults).
+SUPABASE_URL=https://befhyohlrlmtdytvizbv.supabase.co
+SUPABASE_ANON_KEY=sb_publishable_Ec1NbHP-cfFtMb2vdC5maw_wHQcxlYO

@@ -56,3 +56,12 @@ journal syncs up when the network returns).
 Delete the two `SUPABASE_*` lines from `config.txt` (or the whole file's
 Supabase section). The app degrades to the plain file-based behaviour
 with zero code changes.
+
+## Other devices (no setup needed)
+
+The team's Supabase URL and publishable key are committed in
+`config.example.txt` — they are public by design (the same key ships in
+every browser that opens the web app). So a fresh clone on any device
+syncs out of the box: `SupabaseConfig` falls back to `config.example.txt`
+when `config.txt` has no `SUPABASE_*` lines. Only add lines to
+`config.txt` to override the project (e.g. your own test project).

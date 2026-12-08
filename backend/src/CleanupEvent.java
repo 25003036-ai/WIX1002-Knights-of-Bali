@@ -10,19 +10,26 @@ public class CleanupEvent {
     private String category;       // e.g. "Beach"
     private String date;           // e.g. "2026-12-04"
     private int maxCapacity;       // maximum number of participants
+    private double latitude;       // decimal degrees, 0.0 = unknown
+    private double longitude;      // decimal degrees, 0.0 = unknown
     // Plain array + counter (Ch.5): the array is created at full size,
     // participantCount records how many slots are actually used.
     private String[] participantIds;
     private int participantCount;
 
     // Constructor sets the event info and creates an EMPTY
-    // participant array sized to the maximum capacity.
-    public CleanupEvent(String eventId, String title, String category, String date, int maxCapacity) {
+    // participant array sized to the maximum capacity. Location
+    // parameters come after maxCapacity so the earlier parameters keep
+    // their positions for every existing caller.
+    public CleanupEvent(String eventId, String title, String category, String date,
+                        int maxCapacity, double latitude, double longitude) {
         this.eventId = eventId;
         this.title = title;
         this.category = category;
         this.date = date;
         this.maxCapacity = maxCapacity;
+        this.latitude = latitude;
+        this.longitude = longitude;
         this.participantIds = new String[maxCapacity];  // fixed-size plain array
         this.participantCount = 0;                      // nobody has joined yet
     }
@@ -33,6 +40,8 @@ public class CleanupEvent {
     public String getCategory() { return category; }
     public String getDate() { return date; }
     public int getMaxCapacity() { return maxCapacity; }
+    public double getLatitude() { return latitude; }
+    public double getLongitude() { return longitude; }
     public int getParticipantCount() { return participantCount; }
 
     // Loops through only the USED part of the array and checks
@@ -79,9 +88,20 @@ public class CleanupEvent {
         return joined;
     }
 
-    // One pipe-separated line for events.txt.
+    // One pipe-separated line for events.txt. MaxCap stays field 4 and
+    // Count field 5 because the C# events page reads seats from those
+    // positions; the two coordinate fields are APPENDED at the very end
+    // only, so old 7-field lines still load.
     public String toFileString() {
         return eventId + "|" + title + "|" + category + "|" + date + "|"
-                + maxCapacity + "|" + participantCount + "|" + getParticipantsCsv();
+                + maxCapacity + "|" + participantCount + "|" + getParticipantsCsv()
+                + "|" + coord(latitude) + "|" + coord(longitude);
+    }
+
+    // Six-decimal text for one coordinate value, e.g. -8.718000.
+    // Locale.US keeps the decimal point a "." on every machine so the
+    // pipe-delimited line always parses back with Double.parseDouble.
+    private String coord(double value) {
+        return String.format(java.util.Locale.US, "%.6f", value);
     }
 }

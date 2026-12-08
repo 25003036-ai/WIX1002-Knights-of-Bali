@@ -260,7 +260,10 @@ public class BaliEcoManager {
             throw new IllegalStateException("Spot storage is full ("
                     + MAX_SPOTS + "); cannot add bin spot " + safeArea);
         }
-        BinSpot spot = new BinSpot(nextSpotId(), safeArea, safeDesc, safeBins);
+        // Coordinates stay 0.0 (= unknown location) here: the API/CLI do not
+        // collect them yet; Member 3 can extend the endpoints later without
+        // touching this validation path.
+        BinSpot spot = new BinSpot(nextSpotId(), safeArea, safeDesc, safeBins, 0.0, 0.0);
         spots[spotCount] = spot;
         spotCount++;
         fileManager.saveSpots(this);
@@ -283,8 +286,9 @@ public class BaliEcoManager {
             throw new IllegalStateException("Spot storage is full ("
                     + MAX_SPOTS + "); cannot report dirty spot " + safeArea);
         }
+        // 0.0, 0.0 = unknown location until coordinates are collected.
         DirtySpot spot = new DirtySpot(nextSpotId(), safeArea, safeDesc,
-                userId, "PENDING", "");
+                userId, "PENDING", "", 0.0, 0.0);
         spots[spotCount] = spot;
         spotCount++;
         fileManager.saveSpots(this);
@@ -376,8 +380,9 @@ public class BaliEcoManager {
             throw new IllegalStateException("Event storage is full ("
                     + MAX_EVENTS + "); cannot create event " + safeTitle);
         }
+        // 0.0, 0.0 = unknown location until coordinates are collected.
         CleanupEvent event = new CleanupEvent(nextEventId(), safeTitle, safeCategory,
-                safeDate, maxCap);
+                safeDate, maxCap, 0.0, 0.0);
         events[eventCount] = event;
         eventCount++;
         // +50 HOST_EVENT, awarded only to Organizers.

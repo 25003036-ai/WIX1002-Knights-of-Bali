@@ -115,6 +115,39 @@ public class SmokeTest {
         check("summary total kg = 4.5", report.contains("4.5 kg"));
         check("summary cleaned spots = 1", report.contains("Cleaned spots: 1"));
 
+        // 6b. coordinate model rules (Member 1 Task 5)
+        DirtySpot noLocation = new DirtySpot("S900", "Nowhere", "no coords",
+                "U001", "PENDING", "", 0.0, 0.0);
+        check("0,0 coordinates -> hasLocation() false", !noLocation.hasLocation());
+        DirtySpot kuta = new DirtySpot("S901", "Kuta", "real coords",
+                "U001", "PENDING", "", -8.718, 115.1686);
+        check("Bali coordinates -> hasLocation() true", kuta.hasLocation());
+        DirtySpot outOfRange = new DirtySpot("S902", "Bad", "999 lat",
+                "U001", "PENDING", "", 999.0, 115.1686);
+        check("out-of-range lat stored as unknown", !outOfRange.hasLocation()
+                && outOfRange.getLatitude() == 0.0 && outOfRange.getLongitude() == 0.0);
+        check("out-of-range serializes as 0.000000|0.000000",
+                outOfRange.toFileString().endsWith("|0.000000|0.000000"));
+        check("DirtySpot line has 9 fields",
+                kuta.toFileString().split("\\|", -1).length == 9);
+        // NOTE: the smoke test's own bin above uses "Organic|Plastic|Paper"
+        // (pipes inside the categories field), so its line splits into 10
+        // parts - a pre-existing quirk of this test data, not a model bug.
+        // The field-count assertion uses comma-separated categories, which
+        // is the format the file schema actually supports.
+        BinSpot commaBin = new BinSpot("S903", "Jimbaran", "Bay bins",
+                "Plastic,Organic", -8.787, 115.1663);
+        check("BinSpot line has 8 fields",
+                commaBin.toFileString().split("\\|", -1).length == 8
+                && commaBin.toFileString().equals(
+                "BIN|S903|Jimbaran|Bay bins|Plastic,Organic|NONE|-8.787000|115.166300"));
+        check("BaliSpot.isValidCoordinate(0,0) false",
+                !BaliSpot.isValidCoordinate(0.0, 0.0));
+        check("BaliSpot.isValidCoordinate(-8.7, 115.2) true",
+                BaliSpot.isValidCoordinate(-8.7, 115.2));
+        check("BaliSpot.isValidCoordinate(91, 0) false",
+                !BaliSpot.isValidCoordinate(91.0, 0.0));
+
         System.out.println("=== RUN 2: restart (reload from data/) ===");
         FileManager fm2 = new FileManager();
         BaliEcoManager m2 = new BaliEcoManager(fm2);
@@ -147,6 +180,47 @@ public class SmokeTest {
         User afterRestart = m2.registerUser("Post Restart", "LOCAL");
         check("ID continues after restart -> U006",
                 afterRestart != null && "U006".equals(afterRestart.getUserId()));
+
+        // 6c. old (pre-coordinate) file widths must still load: the C# map
+        // just falls back to area names for these rows.
+        System.out.println("=== RUN 2b: legacy 6/7-field lines ===");
+        writeFile("data/users.txt", "LOCAL|U901|Legacy Local|0|1\n");
+        writeFile("data/spots.txt",
+                "BIN|S901|Legian|Old bin line|Plastic|NONE\n"
+                + "DIRTY|S902|Canggu|Old dirty line|U901|PENDING|\n");
+        writeFile("data/events.txt", "E901|Legacy Cleanup|Beach|2026-11-01|10|0|NONE\n");
+        FileManager fm3 = new FileManager();
+        BaliEcoManager m3 = new BaliEcoManager(fm3);
+        BinSpot legacyBin = null;
+        DirtySpot legacyDirty = null;
+        CleanupEvent legacyEvent = null;
+        for (int i = 0; i < m3.getSpotCount(); i++) {
+            BaliSpot s = m3.getSpotAt(i);
+            if ("S901".equals(s.getSpotId())) {
+                legacyBin = (BinSpot) s;
+            }
+            if ("S902".equals(s.getSpotId())) {
+                legacyDirty = (DirtySpot) s;
+            }
+        }
+        for (int i = 0; i < m3.getEventCount(); i++) {
+            if ("E901".equals(m3.getEventAt(i).getEventId())) {
+                legacyEvent = m3.getEventAt(i);
+            }
+        }
+        check("legacy 6-field BIN line loads", legacyBin != null
+                && "Legian".equals(legacyBin.getAreaName()) && !legacyBin.hasLocation());
+        check("legacy 7-field DIRTY line loads (empty photo kept)",
+                legacyDirty != null && "PENDING".equals(legacyDirty.getStatus())
+                && "".equals(legacyDirty.getEvidencePhotoPath())
+                && !legacyDirty.hasLocation());
+        check("legacy 7-field event line loads", legacyEvent != null
+                && legacyEvent.getMaxCapacity() == 10 && !legacyEvent.hasParticipant("U901"));
+        check("legacy BIN line reserializes to 8 fields with 0.000000 coords",
+                legacyBin.toFileString().equals(
+                "BIN|S901|Legian|Old bin line|Plastic|NONE|0.000000|0.000000"));
+        check("legacy DIRTY line reserializes to 9 fields",
+                legacyDirty.toFileString().split("\\|", -1).length == 9);
 
         // 8. capacity boundaries: full arrays must fail cleanly, and a
         // rejected 201st trash log must NOT award points (phantom-points
@@ -210,5 +284,12 @@ public class SmokeTest {
         if (f.exists()) {
             f.delete();
         }
+    }
+
+    static void writeFile(String path, String text) throws Exception {
+        java.io.PrintWriter writer = new java.io.PrintWriter(
+                new java.io.FileWriter(path));
+        writer.print(text);
+        writer.close();
     }
 }

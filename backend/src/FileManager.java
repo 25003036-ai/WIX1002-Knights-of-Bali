@@ -72,24 +72,38 @@ public class FileManager {
         loadLines("spots.txt", new LineHandler() {
             public void handle(String line, BaliEcoManager m) {
                 String[] parts = line.split("\\|", -1);
-                if (parts.length >= 7) {
-                    BaliSpot spot;
-                    if ("BIN".equals(parts[0])) {
-                        // BIN|SpotID|AreaName|Description|BinCategories|NONE
-                        spot = new BinSpot(parts[1], parts[2], parts[3], parts[4]);
-                    } else if ("DIRTY".equals(parts[0])) {
-                        // DIRTY|SpotID|AreaName|Description|ReportedByUserID|Status|EvidencePhotoPath
-                        spot = new DirtySpot(parts[1], parts[2], parts[3],
-                                parts[4], parts[5], parts[6]);
-                    } else {
-                        spot = null;
-                    }
-                    if (spot != null) {
-                        m.addLoadedSpot(spot);
-                    }
+                BaliSpot spot = null;
+                if ("BIN".equals(parts[0]) && parts.length >= 6) {
+                    // BIN|SpotID|AreaName|Description|BinCategories|NONE[|Lat|Lng]
+                    // Tolerates both old 6-field and new 8-field lines:
+                    // missing coordinates mean "unknown location" (0,0).
+                    spot = new BinSpot(parts[1], parts[2], parts[3], parts[4],
+                            partAsCoordinate(parts, 6), partAsCoordinate(parts, 7));
+                } else if ("DIRTY".equals(parts[0]) && parts.length >= 7) {
+                    // DIRTY|SpotID|AreaName|Description|ReportedByUserID|Status|PhotoFileName[|Lat|Lng]
+                    // Tolerates both old 7-field and new 9-field lines.
+                    spot = new DirtySpot(parts[1], parts[2], parts[3],
+                            parts[4], parts[5], parts[6],
+                            partAsCoordinate(parts, 7), partAsCoordinate(parts, 8));
+                }
+                if (spot != null) {
+                    m.addLoadedSpot(spot);
                 }
             }
         }, manager);
+    }
+
+    // Reads parts[index] as a coordinate, returning 0.0 (= unknown
+    // location) when the field is absent (old file width) or not a number.
+    private double partAsCoordinate(String[] parts, int index) {
+        if (index >= parts.length) {
+            return 0.0;
+        }
+        try {
+            return Double.parseDouble(parts[index]);
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
     }
 
     private void loadEvents(BaliEcoManager manager) {
@@ -97,9 +111,11 @@ public class FileManager {
             public void handle(String line, BaliEcoManager m) {
                 String[] parts = line.split("\\|", -1);
                 if (parts.length >= 7) {
-                    // EventID|Title|Category|Date|MaxCap|ParticipantCount|P1,P2
+                    // EventID|Title|Category|Date|MaxCap|ParticipantCount|P1,P2[|Lat|Lng]
+                    // Tolerates both old 7-field and new 9-field lines.
                     CleanupEvent event = new CleanupEvent(parts[0], parts[1], parts[2],
-                            parts[3], Integer.parseInt(parts[4]));
+                            parts[3], Integer.parseInt(parts[4]),
+                            partAsCoordinate(parts, 7), partAsCoordinate(parts, 8));
                     String csv = parts[6];
                     if (!"NONE".equals(csv) && !csv.isEmpty()) {
                         // rebuild the participant list from the comma-separated

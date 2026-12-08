@@ -1,4 +1,5 @@
-// TEMP SMOKE TEST (Member 2/3) - delete before final submission.
+// SMOKE TEST (Members 2/3) - the backend's automated regression check.
+// Run: java -cp backend/out SmokeTest   (from the project root)
 // Exercises the full pipeline: register users, create/join events,
 // log trash, report + verify dirty spots, restart persistence check,
 // and the public-auth hardening: passwords, session tokens, the
@@ -345,6 +346,150 @@ public class SmokeTest {
         BaliEcoManager m5 = new BaliEcoManager(fm5);
         check("restart logs everyone out (token dead)",
                 m5.resolveSession(lateToken) == null);
+
+        // ================= profile picture (avatar) =================
+        System.out.println("=== avatar: set, ownership, persistence ===");
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0};
+        String ownPhoto = m5.storeSpotPhoto(png, legacy.getUserId());
+        String otherPhoto = m5.storeSpotPhoto(png, "U999");
+        check("avatar defaults to blank", "".equals(legacy.getAvatarPhoto()));
+        check("setUserAvatar own upload -> true",
+                ownPhoto != null && m5.setUserAvatar(legacy.getUserId(), ownPhoto));
+        check("setUserAvatar someone else's upload -> false",
+                otherPhoto != null && !m5.setUserAvatar(legacy.getUserId(), otherPhoto));
+        check("setUserAvatar missing photo -> false",
+                !m5.setUserAvatar(legacy.getUserId(), legacy.getUserId() + "_1.png"));
+        check("setUserAvatar unknown user -> false", !m5.setUserAvatar("U999", ownPhoto));
+        BaliEcoManager m6 = new BaliEcoManager(new FileManager());
+        User reloaded = m6.findUserById(legacy.getUserId());
+        check("avatar survives a restart",
+                reloaded != null && ownPhoto.equals(reloaded.getAvatarPhoto()));
+        check("leaderboard line ends with the avatar",
+                m6.getLeaderboard().indexOf("|" + ownPhoto) >= 0);
+        check("setUserAvatar blank clears it",
+                m6.setUserAvatar(legacy.getUserId(), "")
+                && "".equals(m6.findUserById(legacy.getUserId()).getAvatarPhoto()));
+        deleteFile("data/photos/" + ownPhoto);
+        deleteFile("data/photos/" + otherPhoto);
+
+        // ================= RUN 5: Subak - event rewards and tiers =================
+        System.out.println("=== RUN 5: event rewards, completion, tiers ===");
+        deleteFile("data/users.txt");
+        deleteFile("data/events.txt");
+        BaliEcoManager r = new BaliEcoManager(new FileManager());
+        User org1 = r.registerUser("Org One", "ORGANIZER", "orgone123");
+        User org2 = r.registerUser("Org Two", "ORGANIZER", "orgtwo123");
+        User vol1 = r.registerUser("Vol Local", "LOCAL", "vollocal1");
+        User vol2 = r.registerUser("Vol Tourist", "TOURIST", "voltour12");
+
+        check("createEvent points 201 -> null (range 0-200)",
+                r.createEvent(org1.getUserId(), "T", "CLEANUP", "2026-12-20", 5, 0, 0, 201) == null);
+        check("createEvent points -1 -> null",
+                r.createEvent(org1.getUserId(), "T", "CLEANUP", "2026-12-20", 5, 0, 0, -1) == null);
+        CleanupEvent ev = r.createEvent(org1.getUserId(), "Sanur Sweep", "CLEANUP",
+                "2026-12-20", 5, -8.705, 115.262, 40);
+        check("createEvent with 40 points records points + organizer",
+                ev != null && ev.getRewardPoints() == 40
+                && org1.getUserId().equals(ev.getOrganizerId()) && !ev.isCompleted());
+
+        threw = false;
+        try { r.setEventPoints(org2.getUserId(), ev.getEventId(), 50); }
+        catch (exceptions.UnauthorizedAccessException e) { threw = true; }
+        check("another organizer cannot change the points", threw);
+        threw = false;
+        try { r.setEventPoints(vol1.getUserId(), ev.getEventId(), 50); }
+        catch (exceptions.UnauthorizedAccessException e) { threw = true; }
+        check("a volunteer cannot change the points", threw);
+        check("setEventPoints 999 -> null (out of range)",
+                r.setEventPoints(org1.getUserId(), ev.getEventId(), 999) == null);
+        check("owner sets points to 60",
+                r.setEventPoints(org1.getUserId(), ev.getEventId(), 60) != null
+                && ev.getRewardPoints() == 60);
+
+        r.joinEvent(vol1.getUserId(), ev.getEventId());
+        r.joinEvent(vol2.getUserId(), ev.getEventId());
+        int vol1Before = vol1.getPoints();          // LOCAL: no join bonus
+        int vol2Before = vol2.getPoints();          // TOURIST: +20 join bonus kept
+        check("tourist join bonus still +20", vol2Before == 20);
+
+        threw = false;
+        try { r.completeEvent(vol1.getUserId(), ev.getEventId()); }
+        catch (exceptions.UnauthorizedAccessException e) { threw = true; }
+        check("a volunteer cannot complete the event", threw);
+        String done = r.completeEvent(org1.getUserId(), ev.getEventId());
+        check("completeEvent pays 2 volunteers 60 each -> \"2|60\"", "2|60".equals(done));
+        check("participants received the reward",
+                vol1.getPoints() == vol1Before + 60 && vol2.getPoints() == vol2Before + 60);
+
+        threw = false;
+        try { r.completeEvent(org1.getUserId(), ev.getEventId()); }
+        catch (exceptions.EventClosedException e) { threw = true; }
+        check("completing twice throws EventClosed (paid once)", threw);
+        check("points unchanged after the refused second completion",
+                vol1.getPoints() == vol1Before + 60);
+        threw = false;
+        try { r.setEventPoints(org1.getUserId(), ev.getEventId(), 10); }
+        catch (exceptions.EventClosedException e) { threw = true; }
+        check("points cannot change after completion", threw);
+        User late = r.registerUser("Late Comer", "LOCAL", "latecomer1");
+        threw = false;
+        try { r.joinEvent(late.getUserId(), ev.getEventId()); }
+        catch (exceptions.EventClosedException e) { threw = true; }
+        check("joining a completed event throws EventClosed", threw);
+
+        // persistence of the 3 new fields + tolerant reading of old lines
+        BaliEcoManager r2 = new BaliEcoManager(new FileManager());
+        CleanupEvent back = null;
+        for (int i = 0; i < r2.getEventCount(); i++) {
+            if (ev.getEventId().equals(r2.getEventAt(i).getEventId())) {
+                back = r2.getEventAt(i);
+            }
+        }
+        check("reload keeps points, organizer and COMPLETED",
+                back != null && back.getRewardPoints() == 60
+                && org1.getUserId().equals(back.getOrganizerId()) && back.isCompleted());
+        check("events.txt line has 12 fields",
+                back != null && back.toFileString().split("\\|", -1).length == 12);
+        writeFile("data/events.txt",
+                "E050|Old Event|CLEANUP|2026-12-01|10|0|NONE|-8.7|115.2\n");
+        BaliEcoManager r3 = new BaliEcoManager(new FileManager());
+        CleanupEvent old = r3.getEventCount() == 1 ? r3.getEventAt(0) : null;
+        check("old 9-field line loads as 0 pts, unknown organizer, OPEN",
+                old != null && old.getRewardPoints() == 0
+                && "".equals(old.getOrganizerId()) && !old.isCompleted());
+        User anyOrg = r3.findUserById(org2.getUserId());
+        check("any organizer may manage an event with unknown organizer",
+                anyOrg != null && r3.setEventPoints(anyOrg.getUserId(), "E050", 15) != null);
+
+        // tiers: level = points/100 + 1; boundaries Lv2->3, 4->5, 7->8, 10->11
+        check("tier Lv1 = 1 Canang", User.tierForLevel(1) == 1
+                && "Canang".equals(User.TIER_NAMES[0]));
+        check("tier boundary Lv2 -> 1, Lv3 -> 2", User.tierForLevel(2) == 1 && User.tierForLevel(3) == 2);
+        check("tier boundary Lv4 -> 2, Lv5 -> 3", User.tierForLevel(4) == 2 && User.tierForLevel(5) == 3);
+        check("tier boundary Lv7 -> 3, Lv8 -> 4", User.tierForLevel(7) == 3 && User.tierForLevel(8) == 4);
+        check("tier boundary Lv10 -> 4, Lv11 -> 5 Naga Basuki",
+                User.tierForLevel(10) == 4 && User.tierForLevel(11) == 5
+                && User.tierForLevel(40) == 5);
+        User climber = r3.registerUser("Climber", "LOCAL", "climber12");
+        climber.addPoints(1000);   // level 11
+        check("user with 1000 pts is tier 5 Naga Basuki",
+                climber.getTierNumber() == 5 && "Naga Basuki".equals(climber.getTierName()));
+        check("leaderboard rows carry the tier name (field 7, before the avatar)",
+                "Naga Basuki".equals(r3.getLeaderboard().split("\n")[0].split("\\|", -1)[6]));
+        check("tier list has 5 lines with rewards",
+                r3.getTiersText().split("\n").length == 5
+                && r3.getTiersText().indexOf("Digital volunteer certificate") >= 0);
+
+        // UnverifiedEvidenceException is a real class now
+        r3.recordPhotoVerdict("U001_1.jpg", "clean|an empty path");
+        threw = false;
+        try { r3.checkEvidence("U001_1.jpg"); }
+        catch (exceptions.UnverifiedEvidenceException e) { threw = true; }
+        check("clean verdict throws UnverifiedEvidenceException", threw);
+        boolean passed = true;
+        try { r3.checkEvidence("never-checked.jpg"); }
+        catch (exceptions.UnverifiedEvidenceException e) { passed = false; }
+        check("unchecked photo (AI offline) is accepted", passed);
 
         // clean up test data so the real demo starts fresh
         deleteFile("data/users.txt");

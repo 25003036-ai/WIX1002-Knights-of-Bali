@@ -171,6 +171,10 @@ public class FileManager {
                     String hash = parts.length >= 7 ? parts[6].trim() : "";
                     User user = createUser(parts[0], parts[1], parts[2],
                             Integer.parseInt(parts[3]), salt, hash);
+                    // Field 8 = profile picture file name (newer files only).
+                    if (user != null && parts.length >= 8) {
+                        user.setAvatarPhoto(parts[7]);
+                    }
                     if (user != null) {
                         m.addLoadedUser(user);
                     }
@@ -236,12 +240,27 @@ public class FileManager {
             public void handle(String line, BaliEcoManager m) {
                 String[] parts = line.split("\\|", -1);
                 if (parts.length >= 7) {
-                    // EventID|Title|Category|Date|MaxCap|Count|P1,P2[|lat|lng]
-                    // Tolerates both old 7-field and new 9-field lines.
+                    // EventID|Title|Category|Date|MaxCap|Count|P1,P2[|lat|lng[|Points|Org|Status]]
+                    // Tolerates old 7-field, 9-field and new 12-field lines.
                     double lat = parts.length >= 9 ? parseCoord(parts[7]) : 0.0;
                     double lng = parts.length >= 9 ? parseCoord(parts[8]) : 0.0;
                     CleanupEvent event = new CleanupEvent(parts[0], parts[1], parts[2],
                             parts[3], Integer.parseInt(parts[4]), lat, lng);
+                    // Subak redesign: ...|Points|OrganizerID|Status appended at
+                    // the end (12 fields). Older 7/9-field lines load as
+                    // 0 points, unknown organizer, OPEN.
+                    if (parts.length >= 12) {
+                        try {
+                            event.setRewardPoints(Integer.parseInt(parts[9].trim()));
+                        } catch (NumberFormatException e) {
+                            event.setRewardPoints(0);
+                        }
+                        String organizer = parts[10].trim();
+                        event.setOrganizerId("NONE".equals(organizer) ? "" : organizer);
+                        if ("COMPLETED".equals(parts[11].trim())) {
+                            event.markCompleted();
+                        }
+                    }
                     String csv = parts[6];
                     if (!"NONE".equals(csv) && !csv.isEmpty()) {
                         // rebuild the participant list from the comma-separated
@@ -313,7 +332,8 @@ public class FileManager {
         void handle(String line, BaliEcoManager manager);
     }
 
-    // users.txt: ROLE|UserID|Name|Points|Level (via Member 1's toFileString)
+    // users.txt: ROLE|UserID|Name|Points|Level|Salt|Hash|AvatarPhoto
+    // (via Member 1's toFileString)
     public void saveUsers(BaliEcoManager manager) {
         saveLines("users.txt", new SaveHandler() {
             public String toLine(BaliEcoManager m, int i) {

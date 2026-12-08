@@ -20,6 +20,10 @@ public abstract class User {
     private String passwordSalt;
     private String passwordHash;
 
+    // Profile picture: the file name of a photo in data/photos/ (uploaded
+    // through POST /api/photo), or "" for the default pixel avatar.
+    private String avatarPhoto;
+
     // Parameterised constructor with the "this" keyword (WIX1002 Ch.8).
     // Level is derived immediately from the starting points. Used by the
     // four subclasses and by registration: a brand-new user has no stored
@@ -31,6 +35,7 @@ public abstract class User {
         this.level = (points / 100) + 1;  // integer division: 250 points -> level 3
         this.passwordSalt = "";
         this.passwordHash = "";
+        this.avatarPhoto = "";
     }
 
     // Overloaded constructor (WIX1002 Ch.8: constructor overloading) so
@@ -60,6 +65,19 @@ public abstract class User {
         this.passwordHash = passwordHash == null ? "" : passwordHash;
     }
 
+    // ---- Profile picture ----
+    // null is normalised to "" and '|' or line breaks are refused, so the
+    // value can never corrupt the pipe-delimited users.txt line.
+    public String getAvatarPhoto() { return avatarPhoto; }
+
+    public void setAvatarPhoto(String avatarPhoto) {
+        String value = avatarPhoto == null ? "" : avatarPhoto.trim();
+        if (value.indexOf('|') >= 0 || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
+            value = "";
+        }
+        this.avatarPhoto = value;
+    }
+
     public String getPasswordSalt() { return passwordSalt; }
     public String getPasswordHash() { return passwordHash; }
 
@@ -87,6 +105,48 @@ public abstract class User {
         }
     }
 
+    // ---- Tiers (Subak redesign) ----
+    // Five Bali-themed tiers decided from the level, so every frontend
+    // shows the same tier without computing it. Each tier has a planned
+    // partner reward (real partners not yet confirmed).
+    //   1 Canang       Lv 1-2   digital volunteer certificate
+    //   2 Penjor       Lv 3-4   priority sign-up for full events
+    //   3 Subak        Lv 5-7   partner cafe and merch discount
+    //   4 Barong       Lv 8-10  free entry to a partner cultural site
+    //   5 Naga Basuki  Lv 11+   invited to host events, public recognition
+    public static final String[] TIER_NAMES =
+            {"Canang", "Penjor", "Subak", "Barong", "Naga Basuki"};
+    public static final int[] TIER_MIN_LEVEL = {1, 3, 5, 8, 11};
+    public static final String[] TIER_MEANINGS = {
+        "The daily palm-leaf offering - every clean-up starts with a small gift",
+        "The bamboo pole raised for Galungan - you stand out in your village",
+        "The rice-terrace water co-op - you keep the island working together",
+        "The protector spirit of the barong dance - you guard the island",
+        "The dragon guardian of Besakih - the island's highest protector"
+    };
+    public static final String[] TIER_REWARDS = {
+        "Digital volunteer certificate",
+        "Priority sign-up for full events",
+        "Partner cafe and merch discount",
+        "Free entry to a partner cultural site",
+        "Invited to host events and public recognition"
+    };
+
+    // 1-based tier number for a level (static so the leaderboard and the
+    // tier list use the exact same rule).
+    public static int tierForLevel(int level) {
+        int tier = 1;
+        for (int i = 0; i < TIER_MIN_LEVEL.length; i++) {
+            if (level >= TIER_MIN_LEVEL[i]) {
+                tier = i + 1;
+            }
+        }
+        return tier;
+    }
+
+    public int getTierNumber() { return tierForLevel(level); }
+    public String getTierName() { return TIER_NAMES[getTierNumber() - 1]; }
+
     // Permission checks. Default is "no" for ordinary users;
     // Organizer / GovEmployee override these in their subclasses.
     public boolean canCreateEvent() { return false; }
@@ -104,8 +164,10 @@ public abstract class User {
     // lines still load, and a user without a password writes two empty
     // trailing fields (""|"") rather than a shorter line, so Member 2's
     // split("\\|", -1) parser can always rely on the width.
+    // Field 8 (avatar photo file name, "" for none) was added for the
+    // profile picture; 5- and 7-field lines from older files still load.
     public String toFileString() {
         return getRole() + "|" + userId + "|" + name + "|" + points + "|" + level
-                + "|" + passwordSalt + "|" + passwordHash;
+                + "|" + passwordSalt + "|" + passwordHash + "|" + avatarPhoto;
     }
 }

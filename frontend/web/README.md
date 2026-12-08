@@ -1,10 +1,17 @@
-# Knights of Bali — web frontend
+# Subak — web frontend
 
-The browser version of the app, served by the Java backend itself. Open
-`http://localhost:8080/` and the whole thing runs in the tab — no build
-step, no npm, no CORS. The five tabs (Map, Events, Eco, AI, Me) speak the
-same pipe protocol as the C# desktop client, so both frontends work
-against the same backend at the same time.
+Subak is the Knights of Bali clean-up app: photograph a dirty spot, see it
+on the island map, join a clean-up, earn points and rise through five
+Balinese tiers. This is the browser version, served by the Java backend
+itself. Open `http://localhost:8080/` and the whole thing runs in the tab
+— no build step, no npm, no CORS. The five tabs (Profile, Map, Event,
+Leaderboard, Sort) speak the same pipe protocol as the C# desktop client,
+so both frontends work against the same backend at the same time.
+
+The look is a night-purple pixel style: a pixel overview of Bali's nine
+regencies opens onto a purple-tinted real map (Leaflet + OpenStreetMap).
+It adapts to phones (bottom tab bar, sheets from the bottom), tablets
+(centred sheets) and desktops (top bar, sheets as a right side panel).
 
 ## Run it
 
@@ -32,8 +39,9 @@ writes `data/` and `config.txt` relative to where it was started.
 http://localhost:8080/
 ```
 
-Sign in with a seeded account (`U001` LOCAL / `U002` ORGANIZER / `U003`
-GOV — demo passwords in the root `README.txt`) or register from the
+`data/` is gitignored, so a fresh clone has **no accounts**: register
+first (one account per role you want to show), or follow the demo-account
+steps in the root `README.txt`. Then sign in, or register from the
 Welcome screen — Java issues the new ID and the app signs you straight
 in. Keep the ID and the password the register screen shows: they are the
 way back into the account. Signing in to a seeded account for the first
@@ -66,12 +74,40 @@ networks you trust — see `docs/DEPLOYMENT.md`.
 ```
 frontend/web/
   index.html      the whole app — five tab pages and the auth screens
-  css/            app.css (design system), then one file per page family
-  js/app.js       router + session; js/api.js the only file that talks to Java
-  js/*.js         one file per tab (map, events, eco, ai, me, gov, report)
-  assets/         hero.jpg, and the vendored Leaflet 1.9.4 (map tiles come
-                  from OpenStreetMap, so the map needs internet)
+  css/app.css     design tokens (palette, fonts, pixel notches), top bar,
+                  tab bar, buttons, forms, sheets, scroll banners
+  css/map.css     pixel island, real map, pins, preview card
+  css/events.css  event cards, organizer controls, trash log
+  css/eco.css     profile, tiers, badges, leaderboard, sort (AI)
+  js/api.js       the only file that talks to Java
+  js/app.js       router, session, avatar menu (user ID, switch, log out)
+  js/pixel.js     pixel avatars by role, event scenes by category (SVG)
+  js/map.js       island overview -> regency map, TRASH/BIN layers,
+                  hover/tap preview card
+  js/report.js, gov.js, events.js, eco.js (profile + leaderboard),
+  ai.js (sort), profile.js (identity re-check)
+  assets/pixel/   the team's pixel art (map, regencies, borders, icons)
+  assets/leaflet/ vendored Leaflet 1.9.4 (map tiles come from
+                  OpenStreetMap, so the real map needs internet)
 ```
+
+Fonts (Jacquard 24 for display, Old Standard TT for text) load from
+Google Fonts; offline, the page falls back to the system serif.
+
+## Map preview card
+
+Point at a pin (mouse), focus it (keyboard Tab) or tap it once (touch) and
+a small card shows the photo, area, status and description. A second tap,
+a click or "View details" opens the full sheet; Esc, moving away or
+tapping empty map closes it. With no photo the card says so.
+
+## Event rewards and tiers
+
+The organizer who created an event sets its points (0–200, Java checks the
+range) and can change them until it is marked complete. Marking it
+complete pays every participant once. Tiers by level, all decided in Java
+(`/api/tiers`): Canang (Lv 1–2), Penjor (3–4), Subak (5–7), Barong (8–10),
+Naga Basuki (11+). Their rewards are planned partner rewards.
 
 Rules the whole frontend follows (from `AGENTS.md` / `API_CONTRACT.md`):
 the page never computes points, levels, badges, capacity or permissions —

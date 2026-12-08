@@ -51,6 +51,13 @@ public class AIHelper {
     // Asks the AI how to dispose of one waste item in Bali.
     // Returns plain-text sorting steps, or throws AIServiceException.
     public String ask(String prompt) throws AIServiceException {
+        return ask(prompt, "");
+    }
+
+    // Overload (WIX1002 Ch.8): the same question, answered in the reader's
+    // language. language is a plain English name such as "Bahasa Melayu";
+    // "" keeps the default English answer.
+    public String ask(String prompt, String language) throws AIServiceException {
         if (prompt == null || prompt.trim().isEmpty()) {
             throw new AIServiceException("Empty question");
         }
@@ -71,7 +78,7 @@ public class AIHelper {
         // {"model":"ilmu-mini-v3.3","messages":[{"role":"user","content":"..."}]}
         String requestJson = "{\"model\":\"" + escapeJson(model) + "\","
                 + "\"messages\":[{\"role\":\"user\",\"content\":\""
-                + escapeJson(buildPrompt(item)) + "\"}]}";
+                + escapeJson(buildPrompt(item) + languageRule(language)) + "\"}]}";
 
         // Step 3: send it and read the raw JSON reply
         String responseJson = sendPost(apiKey, requestJson);
@@ -104,6 +111,64 @@ public class AIHelper {
         if (imageBytes == null || imageBytes.length == 0) {
             throw new AIServiceException("Empty photo");
         }
+        String reply = askVision(imageBytes, fileName, photoPrompt(), 200);
+        fileManager.appendAiLog("photo:" + fileName, reply);
+        return normaliseVerdict(reply);
+    }
+
+    // ==================== photo description ====================
+    // Writes the report's "what you saw" text from the photo itself, so a
+    // volunteer only has to take the picture. The location is NOT asked for:
+    // the user already chose it on the map. Returns one plain line of at
+    // most 200 characters (the report description limit).
+    public String describePhoto(byte[] imageBytes, String fileName, String language)
+            throws AIServiceException {
+        if (imageBytes == null || imageBytes.length == 0) {
+            throw new AIServiceException("Empty photo");
+        }
+        String reply = askVision(imageBytes, fileName,
+                describePrompt() + languageRule(language), 160);
+        String line = reply.replace("|", "/").replace("\r", " ")
+                .replace("\n", " ").replace("*", "").trim();
+        // Models sometimes wrap the answer in quotes; strip one pair.
+        if (line.length() >= 2 && line.startsWith("\"") && line.endsWith("\"")) {
+            line = line.substring(1, line.length() - 1).trim();
+        }
+        if (line.isEmpty()) {
+            throw new AIServiceException("AI reply did not contain any text");
+        }
+        if (line.length() > 200) {
+            line = line.substring(0, 197).trim() + "...";
+        }
+        fileManager.appendAiLog("describe:" + fileName, line);
+        return line;
+    }
+
+    private String describePrompt() {
+        return "You help volunteers of 'Knights of Bali', an app that maps rubbish "
+                + "in Bali so it can be cleaned up. Look at this photo of a reported spot. "
+                + "Write ONE or TWO short sentences (under 35 words in total) describing "
+                + "what litter is visible, roughly how much, and where it lies in the scene "
+                + "(sand, roadside, river bank, drain...). Do not name the town or the "
+                + "address. Plain text only: no markdown, no lists, no quotation marks, "
+                + "no '|' character. If you see no rubbish, say so plainly.";
+    }
+
+    // Appended to a prompt so the answer comes back in the user's chosen
+    // interface language. Blank or English needs no extra rule.
+    private String languageRule(String language) {
+        if (language == null || language.trim().isEmpty()
+                || language.trim().equalsIgnoreCase("English")) {
+            return "";
+        }
+        return " Write your whole answer in " + language.trim() + ".";
+    }
+
+    // One multimodal request: a text instruction plus the photo as a data
+    // URI, in the OpenAI-compatible message format. Returns the trimmed
+    // reply text, or throws AIServiceException for any failure.
+    private String askVision(byte[] imageBytes, String fileName, String prompt,
+            int maxTokens) throws AIServiceException {
         String apiKey = readConfigValue("API_KEY");
         if (apiKey == null || apiKey.isEmpty() || apiKey.equals("PASTE_YOUR_KEY_HERE")) {
             throw new AIServiceException("No API_KEY in " + CONFIG_FILE);
@@ -122,10 +187,10 @@ public class AIHelper {
         // data URI. This is the OpenAI-compatible multimodal message format.
         String requestJson = "{\"model\":\"" + escapeJson(model) + "\","
                 + "\"messages\":[{\"role\":\"user\",\"content\":["
-                + "{\"type\":\"text\",\"text\":\"" + escapeJson(photoPrompt()) + "\"},"
+                + "{\"type\":\"text\",\"text\":\"" + escapeJson(prompt) + "\"},"
                 + "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:"
                 + mime + ";base64," + base64 + "\"}}]}],"
-                + "\"max_tokens\":200}";
+                + "\"max_tokens\":" + maxTokens + "}";
 
         String responseJson = sendPost(apiKey, requestJson);
         String reply;
@@ -137,9 +202,7 @@ public class AIHelper {
         if (reply == null || reply.trim().isEmpty()) {
             throw new AIServiceException("AI reply did not contain any text");
         }
-        reply = reply.trim();
-        fileManager.appendAiLog("photo:" + fileName, reply);
-        return normaliseVerdict(reply);
+        return reply.trim();
     }
 
     // Turns whatever the model wrote into "rubbish|detail" / "clean|detail" /

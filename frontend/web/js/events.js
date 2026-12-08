@@ -1,5 +1,6 @@
 // ==================== events.js ====================
-// Phase 6: the Events page — the island's cleanups in one column.
+// The Events page (Subak redesign): one card per event with its picture,
+// regency, day, reward points and seats, plus the organizer's controls.
 //
 // Thin client rules hold throughout:
 //   * Seats (12/20) come from /api/events, never counted here.
@@ -40,7 +41,7 @@ KOB.eventsView = (function () {
   function dateLabel(text) {
     var date = new Date(text + "T00:00:00");
     if (isNaN(date.getTime())) { return text; }
-    return new Intl.DateTimeFormat(undefined,
+    return new Intl.DateTimeFormat(KOB.i18n.locale(),
       { weekday: "short", day: "numeric", month: "short" }).format(date);
   }
 
@@ -51,7 +52,8 @@ KOB.eventsView = (function () {
 
   // ---------- loading ----------
 
-  // /api/events lines: EventID|Title|Category|Date|MaxCap|Count|P1,P2|lat|lng
+  // /api/events lines:
+  //   EventID|Title|Category|Date|MaxCap|Count|P1,P2|lat|lng|Points|OrganizerID|Status
   function readEvents(text) {
     var out = [];
     KOB.lines(text).forEach(function (line) {
@@ -60,6 +62,8 @@ KOB.eventsView = (function () {
       var cap = parseInt(f[4], 10) || 0;
       var count = parseInt(f[5], 10) || 0;
       var seatsLeft = cap - count;
+      var wide = f.length >= 12;
+      var people = String(f[6] || "").toUpperCase().split(",");
       out.push({
         id: f[0],
         title: f[1] || "Cleanup event",
@@ -69,7 +73,11 @@ KOB.eventsView = (function () {
         count: count,
         seatsLeft: seatsLeft,
         lat: number(f[7]),
-        lng: number(f[8])
+        lng: number(f[8]),
+        points: wide ? parseInt(f[9], 10) || 0 : 0,
+        organizer: wide && f[10] !== "NONE" ? f[10] : "",
+        completed: wide && f[11] === "COMPLETED",
+        joined: people.indexOf(KOB.session.userId.toUpperCase()) !== -1
       });
     });
     // Soonest first: the next cleanup a person can still join leads the page.
@@ -77,70 +85,236 @@ KOB.eventsView = (function () {
     return out;
   }
 
-  // One card: title, day, the plan, the seat count set in the serif voice,
-  // and one primary action — Join, or "Event is full" when Java says so.
+  // True when the signed-in organizer may manage this event: its own
+  // organizer, or any organizer for an older event with none recorded.
+  // Presentation only - Java checks the same rule and refuses otherwise.
+  function canManage(event) {
+    return KOB.session.isOrganizer() &&
+      (event.organizer === "" || event.organizer.toUpperCase() === KOB.session.userId.toUpperCase());
+  }
+
+  function line(className, label, value) {
+    var p = document.createElement("p");
+    p.className = className;
+    if (label) {
+      var l = document.createElement("span");
+      l.className = "event-label";
+      l.textContent = KOB.t(label) + ": ";
+      p.appendChild(l);
+    }
+    p.appendChild(document.createTextNode(value));
+    return p;
+  }
+
+  // One card: picture, title, where, when, points, seats, and one primary
+  // action - Join, or the state Java reported (joined, full, completed).
   function eventCard(event) {
     var card = document.createElement("article");
-    card.className = "event";
+    card.className = "event" + (event.completed ? " is-completed" : "");
     card.id = "event-" + event.id;
+
+    var art = document.createElement("div");
+    art.className = "event-art";
+    art.innerHTML = KOB.pixel.scene(event.category);
+    card.appendChild(art);
+
+    var body = document.createElement("div");
+    body.className = "event-body";
 
     var title = document.createElement("h3");
     title.textContent = event.title;
-    card.appendChild(title);
+    title.setAttribute("translate", "no");
+    body.appendChild(title);
 
-    var day = document.createElement("p");
-    day.className = "event-day";
-    day.textContent = dateLabel(event.date) + " · " + event.category;
-    card.appendChild(day);
+    var where = KOB.mapView.regencyOf(event.lat, event.lng, event.title);
+    body.appendChild(line("event-line", "Location", where || KOB.t("Meeting point not set")));
+    body.appendChild(line("event-line", "Date", KOB.eventDate(event.date) +
+      (event.category ? " · " + KOB.t(categoryName(event.category)) : "")));
+    body.appendChild(line("event-line event-points", "Available points",
+      KOB.t(event.completed ? "{n} pts (paid)" : "{n} pts on completion", { n: event.points })));
+
+    var seats = line("event-line", "Current seats", event.count + "/" + event.cap);
+    if (event.seatsLeft <= 0 && !event.completed) {
+      var full = document.createElement("span");
+      full.className = "seat-full";
+      full.textContent = " · " + KOB.t("full");
+      seats.appendChild(full);
+    }
+    body.appendChild(seats);
 
     if (event.lat !== 0 || event.lng !== 0) {
-      var where = document.createElement("a");
-      where.className = "event-map link";
-      where.href = "#map";
-      where.textContent = "See the meeting point on the map";
-      where.addEventListener("click", function () {
+      var map = document.createElement("a");
+      map.className = "event-map link";
+      map.href = "#map";
+      map.textContent = "See the meeting point on the map";
+      map.addEventListener("click", function () {
         if (KOB.pages.map && KOB.pages.map.showEvent) {
           KOB.pages.map.showEvent(event.id);
         }
       });
-      card.appendChild(where);
+      body.appendChild(map);
     }
 
-    var seatRow = document.createElement("div");
-    seatRow.className = "event-seats";
-
-    var seatCount = document.createElement("p");
-    seatCount.className = "seat-count";
-    var count = document.createElement("strong");
-    count.textContent = event.count + " / " + event.cap;
-    seatCount.appendChild(count);
-    seatCount.appendChild(document.createTextNode(" volunteers joined"));
-    seatRow.appendChild(seatCount);
-
-    var note = document.createElement("p");
-    note.className = "seat-note";
-    note.textContent = event.seatsLeft <= 0
-      ? "Java reported this event as full."
-      : event.seatsLeft === 1
-        ? "One place left"
-        : event.seatsLeft + " places left";
-    if (event.seatsLeft <= 0) { note.classList.add("is-full"); }
-    seatRow.appendChild(note);
+    if (canManage(event)) {
+      body.appendChild(organizerControls(event));
+    }
+    card.appendChild(body);
 
     var join = document.createElement("button");
-    join.className = "btn primary";
+    join.className = "join-bar";
     join.type = "button";
-    join.textContent = "Join this cleanup";
-    join.addEventListener("click", function () { joinEvent(event, join); });
-    if (event.seatsLeft <= 0) {
+    if (event.completed) {
+      join.textContent = event.joined ? "Completed · points paid" : "Event completed";
+      join.disabled = true;
+    } else if (event.joined) {
+      join.textContent = "Joined";
+      join.disabled = true;
+      join.classList.add("is-joined");
+    } else if (event.seatsLeft <= 0) {
       // Java's EventFullException is the rule; with nothing left to join the
-      // card says so plainly instead of offering a refused click.
-      join.hidden = true;
+      // bar says so plainly instead of offering a refused click.
+      join.textContent = "Event is full";
+      join.disabled = true;
+    } else {
+      join.textContent = "Join event";
+      join.addEventListener("click", function () { joinEvent(event, join); });
     }
-    seatRow.appendChild(join);
-
-    card.appendChild(seatRow);
+    card.appendChild(join);
     return card;
+  }
+
+  function categoryName(category) {
+    var names = { "CLEANUP": "Clean-up", "FUN RUN": "Fun run",
+      "FUNDRAISING": "Fundraising", "AWARENESS": "Awareness" };
+    return names[String(category).toUpperCase()] || category;
+  }
+
+  // The organizer's two controls on their own event: change the points
+  // (until it is completed) and mark it complete (pays every participant).
+  function organizerControls(event) {
+    var box = document.createElement("div");
+    box.className = "org-controls";
+    if (event.completed) {
+      box.appendChild(line("org-done", "", "You completed this event. Its points were paid."));
+      return box;
+    }
+
+    var form = document.createElement("form");
+    form.className = "points-form";
+    form.noValidate = true;
+    var label = document.createElement("label");
+    label.className = "field";
+    var span = document.createElement("span");
+    span.className = "field-label";
+    span.textContent = "Points (0–200)";
+    var input = document.createElement("input");
+    input.className = "input";
+    input.type = "number";
+    input.min = "0";
+    input.max = "200";
+    input.step = "1";
+    input.value = String(event.points);
+    input.setAttribute("aria-label", KOB.t("Points for {event}", { event: event.title }));
+    label.appendChild(span);
+    label.appendChild(input);
+    form.appendChild(label);
+    var save = document.createElement("button");
+    save.className = "btn quiet";
+    save.type = "submit";
+    save.textContent = "Save points";
+    form.appendChild(save);
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      savePoints(event, input, save);
+    });
+    box.appendChild(form);
+
+    var complete = document.createElement("button");
+    complete.className = "btn quiet complete-btn";
+    complete.type = "button";
+    complete.textContent = "Mark event complete";
+    complete.addEventListener("click", function () { confirmComplete(event, complete, box); });
+    box.appendChild(complete);
+    return box;
+  }
+
+  function cardMessage(card, message, ok) {
+    var old = card.querySelector(".event-problem");
+    if (old) { old.remove(); }
+    var p = document.createElement("p");
+    p.className = "event-problem" + (ok ? " is-ok" : "");
+    p.setAttribute("role", ok ? "status" : "alert");
+    p.textContent = message;
+    card.querySelector(".event-body").appendChild(p);
+    setTimeout(function () { p.remove(); }, 6000);
+  }
+
+  function savePoints(event, input, button) {
+    if (busy) { return; }
+    busy = true;
+    button.disabled = true;
+    button.textContent = "Saving…";
+    KOB.api.setEventPoints(KOB.session.token, event.id, input.value.trim()).then(function (reply) {
+      busy = false;
+      button.disabled = false;
+      button.textContent = "Save points";
+      var card = document.getElementById("event-" + event.id);
+      if (!KOB.isOk(reply)) {
+        if (card) { cardMessage(card, KOB.errorMessage(reply), false); }
+        return;
+      }
+      refreshCard(event.id).then(function () {
+        var fresh = document.getElementById("event-" + event.id);
+        if (fresh) { cardMessage(fresh, KOB.apiMessage(reply) + ".", true); }
+      });
+    });
+  }
+
+  // Completing pays points and cannot be undone, so it asks once, in place
+  // (no browser dialog): the button turns into "Confirm" for a few seconds.
+  function confirmComplete(event, button, box) {
+    if (busy) { return; }
+    if (button.getAttribute("data-armed") !== "yes") {
+      button.setAttribute("data-armed", "yes");
+      button.textContent = KOB.t(event.count === 1
+        ? "Confirm: pay {n} pts to {count} volunteer"
+        : "Confirm: pay {n} pts to {count} volunteers", { n: event.points, count: event.count });
+      button.classList.add("is-armed");
+      setTimeout(function () {
+        if (button.isConnected && button.getAttribute("data-armed") === "yes") {
+          button.removeAttribute("data-armed");
+          button.textContent = "Mark event complete";
+          button.classList.remove("is-armed");
+        }
+      }, 6000);
+      return;
+    }
+    busy = true;
+    button.disabled = true;
+    button.textContent = "Completing…";
+    KOB.api.completeEvent(KOB.session.token, event.id).then(function (reply) {
+      busy = false;
+      if (!KOB.isOk(reply)) {
+        button.disabled = false;
+        button.removeAttribute("data-armed");
+        button.classList.remove("is-armed");
+        button.textContent = "Mark event complete";
+        var card = document.getElementById("event-" + event.id);
+        if (card) { cardMessage(card, KOB.errorMessage(reply), false); }
+        return;
+      }
+      // OK|Event completed|PaidCount|Points - Java's numbers, echoed.
+      var f = KOB.fields(reply);
+      refreshCard(event.id).then(function () {
+        var fresh = document.getElementById("event-" + event.id);
+        if (fresh) {
+          cardMessage(fresh, KOB.t(f[2] === "1"
+            ? "Completed. {count} volunteer received {n} points."
+            : "Completed. {count} volunteers received {n} points.", { count: f[2], n: f[3] }), true);
+        }
+      });
+      KOB.session.refresh().then(KOB.renderUser);
+    });
   }
 
   function render() {
@@ -196,7 +370,7 @@ KOB.eventsView = (function () {
       busy = false;
       if (!KOB.isOk(reply)) {
         button.disabled = false;
-        button.textContent = "Join this cleanup";
+        button.textContent = "Join event";
         // Java's own words: "Event is already full!" / "Already joined this event".
         joinFailed(button, KOB.errorMessage(reply));
         return;
@@ -207,14 +381,10 @@ KOB.eventsView = (function () {
     });
   }
 
-  // Small feedback without alert boxes: a short line under the card.
+  // Small feedback without alert boxes: a short line on the card.
   function joinFailed(button, message) {
     var card = button.closest(".event");
-    var line = document.createElement("p");
-    line.className = "event-problem";
-    line.textContent = message;
-    card.appendChild(line);
-    setTimeout(function () { line.remove(); }, 6000);
+    if (card) { cardMessage(card, message, false); }
   }
 
   // ---------- trash logger ----------
@@ -249,7 +419,7 @@ KOB.eventsView = (function () {
         }
         var f = KOB.fields(reply);
         // Java's arithmetic, echoed: OK|45|Level 1|Bali Scout
-        el.logGain.textContent = f[1] + " points";
+        el.logGain.textContent = KOB.t("{n} points", { n: f[1] });
         el.logMeta.textContent = "· " + (f[2] || "") + " · " + (f[3] || "");
         el.logGainBox.hidden = false;
         KOB.session.refresh().then(KOB.renderUser);
@@ -263,7 +433,9 @@ KOB.eventsView = (function () {
     el.formTitle.value = "";
     el.formDate.value = "";
     el.formCap.value = "";
-    el.formWhere.textContent = "No place picked — the event is placed by its title only.";
+    el.formPoints.value = "";
+    el.formCategory.value = "CLEANUP";
+    el.formWhere.textContent = "No meeting point picked yet.";
     showFormError("");
     el.formSheet.hidden = false;
   }
@@ -276,7 +448,9 @@ KOB.eventsView = (function () {
     if (KOB.pages.map && KOB.pages.map.pickForCreate) {
       KOB.pages.map.pickForCreate(function (point) {
         pickPoint = point;
-        el.formWhere.textContent = "Pin at " + point.lat.toFixed(5) + ", " + point.lng.toFixed(5);
+        el.formWhere.textContent = KOB.t("Meeting point: {place}", {
+          place: (KOB.mapView.regencyOf(point.lat, point.lng) || "Bali") + " (" +
+            point.lat.toFixed(4) + ", " + point.lng.toFixed(4) + ")" });
         // Back to the form with the pin remembered.
         el.formSheet.hidden = false;
         location.hash = "#events";
@@ -301,13 +475,14 @@ KOB.eventsView = (function () {
     el.formSend.disabled = true;
     el.formSend.textContent = "Creating…";
 
-    var category = "General";
+    var category = el.formCategory.value;
+    var points = el.formPoints.value.trim();
     var point = pickPoint ? { lat: pickPoint.lat, lng: pickPoint.lng } : null;
-    KOB.api.createEvent(KOB.session.token, title, category, date, cap, point)
+    KOB.api.createEvent(KOB.session.token, title, category, date, cap, point, points)
       .then(function (reply) {
         busy = false;
         el.formSend.disabled = false;
-        el.formSend.textContent = "Create cleanup";
+        el.formSend.textContent = "Add event";
         if (!KOB.isOk(reply)) {
           showFormError(KOB.errorMessage(reply));
           return;
@@ -335,8 +510,8 @@ KOB.eventsView = (function () {
       el.reportSend.disabled = false;
       el.reportSend.textContent = "Generate impact report";
       if (!KOB.isOk(reply)) {
-        el.reportBody.hidden = true;
-        showFormError(KOB.errorMessage(reply));
+        el.reportBody.hidden = false;
+        el.reportBody.textContent = KOB.errorMessage(reply);
         return;
       }
       // OK|Total trash collected: 4.5 kg|Cleaned spots: 1|Top volunteer: …
@@ -389,6 +564,8 @@ KOB.eventsView = (function () {
       formTitle: document.getElementById("create-title"),
       formDate: document.getElementById("create-date"),
       formCap: document.getElementById("create-cap"),
+      formPoints: document.getElementById("create-points"),
+      formCategory: document.getElementById("create-category"),
       formWhere: document.getElementById("create-where"),
       formSend: document.getElementById("create-send"),
       formError: document.getElementById("create-error"),

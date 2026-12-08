@@ -15,14 +15,16 @@ import java.util.concurrent.Executors;
 
 import exceptions.AIServiceException;
 import exceptions.DuplicateJoinException;
+import exceptions.EventClosedException;
 import exceptions.EventFullException;
 import exceptions.InvalidTrashInputException;
 import exceptions.MissingEvidenceException;
 import exceptions.UnauthorizedAccessException;
+import exceptions.UnverifiedEvidenceException;
 
 // ==================== ApiServer.java ====================
 // Written by Member 3 (AI, HTTP Bridge, CLI).
-// The "front door" between the C# GUI and the Java backend.
+// The "front door" between the web app and the Java backend.
 // Uses Java's built-in com.sun.net.httpserver.HttpServer (no external JARs)
 // on http://localhost:8080. Every endpoint is listed in API_CONTRACT.md.
 //
@@ -161,6 +163,9 @@ public class ApiServer {
                     // Same reason: the vision call is slow, so the manager is
                     // locked only for the two short lookups inside.
                     response = verifyPhoto(query);
+                } else if (path.equals("/api/describePhoto")) {
+                    // Also a slow vision call: same locking as verifyPhoto.
+                    response = describePhoto(query);
                 } else {
                     // ConsoleMenu runs on the main thread and uses the same
                     // manager, so both sides lock it before touching the arrays.
@@ -197,6 +202,10 @@ public class ApiServer {
         if (path.equals("/api/pendingCount")) return pendingCount();
         if (path.equals("/api/report"))       return report(query);
         if (path.equals("/api/logout"))       return logout(query);
+        if (path.equals("/api/setEventPoints")) return setEventPoints(query);
+        if (path.equals("/api/completeEvent")) return completeEvent(query);
+        if (path.equals("/api/tiers"))        return listOrEmpty(manager.getTiersText());
+        if (path.equals("/api/setAvatar"))    return setAvatar(query);
         return error("NotFound", "Unknown endpoint " + path);
     }
 
@@ -249,7 +258,23 @@ public class ApiServer {
         }
         return "OK|" + user.getRole() + "|" + user.getUserId() + "|" + user.getName()
                 + "|" + user.getPoints() + "|" + user.getLevel() + "|" + user.getBadgeName()
-                + "|" + token;
+                + "|" + token + "|" + user.getTierNumber() + "|" + user.getTierName()
+                + "|" + user.getAvatarPhoto();
+    }
+
+    // GET /api/setAvatar?token=...&photo=U001_1732000123.jpg  -> OK|Avatar updated
+    // photo= blank clears the picture. The photo must have been uploaded by
+    // the same user through POST /api/photo first.
+    private String setAvatar(String query) {
+        String userId = resolveUser(query);
+        if (userId == null) {
+            return error("UnauthorizedAccessException", SESSION_REQUIRED);
+        }
+        String photo = param(query, "photo");
+        if (!manager.setUserAvatar(userId, photo)) {
+            return error("InvalidInput", "That photo is not one of your uploads");
+        }
+        return photo.isEmpty() ? "OK|Avatar removed" : "OK|Avatar updated";
     }
 
     // POST /api/logout?token=...  -> OK|Logged out
@@ -322,13 +347,10 @@ public class ApiServer {
         String photo = param(query, "photo");
         // An explicit "clean" verdict from the vision model blocks the report
         // here, not only in the GUI: the rule is the server's.
-        String verdict = manager.photoVerdict(photo);
-        if (verdict.startsWith("clean")) {
-            String detail = verdict.indexOf('|') >= 0
-                    ? verdict.substring(verdict.indexOf('|') + 1) : "";
-            return error("UnverifiedEvidenceException",
-                    "The AI saw no rubbish in this photo"
-                    + (detail.isEmpty() ? "" : ": " + detail));
+        try {
+            manager.checkEvidence(photo);
+        } catch (UnverifiedEvidenceException e) {
+            return error("UnverifiedEvidenceException", e.getMessage());
         }
         DirtySpot spot = manager.reportDirtySpot(userId, area, desc,
                 photo, coord(query, "lat"), coord(query, "lng"));
@@ -374,11 +396,16 @@ public class ApiServer {
         if (maxCap < 1 || maxCap > 500) {
             return error("InvalidInput", "Max capacity must be between 1 and 500");
         }
+        // Optional reward points (Subak): blank means 0.
+        int points = eventPoints(query);
+        if (points < 0) {
+            return error("InvalidInput", POINTS_RANGE);
+        }
         try {
             CleanupEvent event = manager.createEvent(userId,
                     param(query, "title"), param(query, "category"),
                     param(query, "date"), maxCap,
-                    coord(query, "lat"), coord(query, "lng"));
+                    coord(query, "lat"), coord(query, "lng"), points);
             if (event == null) {
                 return error("InvalidInput", "Title, category and date are required");
             }
@@ -404,6 +431,73 @@ public class ApiServer {
             return error("DuplicateJoinException", e.getMessage());
         } catch (EventFullException e) {
             return error("EventFullException", e.getMessage());
+        } catch (EventClosedException e) {
+            return error("EventClosedException", e.getMessage());
+        }
+    }
+
+    // ---------- Subak: organizer reward controls and tiers ----------
+
+    private static final String POINTS_RANGE =
+            "Event points must be a whole number from 0 to " + BaliEcoManager.MAX_EVENT_POINTS;
+
+    // Reads the optional points= parameter: blank -> 0, bad or out of
+    // range -> -1 (the caller answers with POINTS_RANGE).
+    private int eventPoints(String query) {
+        String text = param(query, "points");
+        if (text.isEmpty()) {
+            return 0;
+        }
+        try {
+            int value = Integer.parseInt(text);
+            return value >= 0 && value <= BaliEcoManager.MAX_EVENT_POINTS ? value : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    // GET /api/setEventPoints?token=...&eventId=...&points=40
+    private String setEventPoints(String query) {
+        String userId = resolveUser(query);
+        if (userId == null) {
+            return error("UnauthorizedAccessException", SESSION_REQUIRED);
+        }
+        if (param(query, "points").isEmpty()) {
+            return error("InvalidInput", POINTS_RANGE);
+        }
+        int points = eventPoints(query);
+        if (points < 0) {
+            return error("InvalidInput", POINTS_RANGE);
+        }
+        try {
+            String result = manager.setEventPoints(userId, id(query, "eventId"), points);
+            if (result == null) {
+                return error("NotFound", "User or event not found");
+            }
+            return "OK|" + result;
+        } catch (UnauthorizedAccessException e) {
+            return error("UnauthorizedAccessException", e.getMessage());
+        } catch (EventClosedException e) {
+            return error("EventClosedException", e.getMessage());
+        }
+    }
+
+    // GET /api/completeEvent?token=...&eventId=...  ->  OK|Event completed|paid|points
+    private String completeEvent(String query) {
+        String userId = resolveUser(query);
+        if (userId == null) {
+            return error("UnauthorizedAccessException", SESSION_REQUIRED);
+        }
+        try {
+            String result = manager.completeEvent(userId, id(query, "eventId"));
+            if (result == null) {
+                return error("NotFound", "User or event not found");
+            }
+            return "OK|Event completed|" + result;
+        } catch (UnauthorizedAccessException e) {
+            return error("UnauthorizedAccessException", e.getMessage());
+        } catch (EventClosedException e) {
+            return error("EventClosedException", e.getMessage());
         }
     }
 
@@ -477,7 +571,7 @@ public class ApiServer {
             return error("InvalidInput", "Please type a waste item to ask about");
         }
         try {
-            String reply = aiHelper.ask(item);
+            String reply = aiHelper.ask(item, languageName(param(query, "lang")));
             // A '|' inside the reply would break the C# split, so swap it out.
             return "OK|" + reply.replace("|", "/");
         } catch (AIServiceException e) {
@@ -519,6 +613,45 @@ public class ApiServer {
             System.out.println("[ApiServer] Photo check offline: " + e.getMessage());
             return "FALLBACK|" + AIHelper.FALLBACK_MESSAGE;
         }
+    }
+
+    // GET /api/describePhoto?token=...&name=U001_1732000123.jpg[&lang=ms]
+    // -> OK|<one or two sentences describing the litter in the photo>
+    //    FALLBACK|<advice>   (AI offline - the user types the description)
+    // Used by the report form to pre-fill "What you saw". The location is
+    // never asked of the AI: the user already picked it on the map.
+    private String describePhoto(String query) {
+        String name = param(query, "name");
+        byte[] bytes;
+        synchronized (manager) {
+            String userId = resolveUser(query);
+            if (userId == null) {
+                return error("UnauthorizedAccessException", SESSION_REQUIRED);
+            }
+            bytes = manager.readSpotPhoto(name);
+        }
+        if (bytes == null) {
+            return error("NotFound", "No such photo");
+        }
+        try {
+            String text = aiHelper.describePhoto(bytes, name,
+                    languageName(param(query, "lang")));
+            return "OK|" + text.replace("|", "/");
+        } catch (AIServiceException e) {
+            System.out.println("[ApiServer] Photo description offline: " + e.getMessage());
+            return "FALLBACK|The AI could not describe this photo right now. "
+                    + "Please describe what you saw in a few words.";
+        }
+    }
+
+    // The web app's interface language code -> the language name put into
+    // AI prompts. Unknown or blank codes mean English.
+    private String languageName(String code) {
+        String c = code == null ? "" : code.trim().toLowerCase();
+        if (c.equals("ms")) return "Bahasa Melayu (Malay)";
+        if (c.equals("zh")) return "Simplified Chinese";
+        if (c.equals("ta")) return "Tamil";
+        return "";
     }
 
     // ======================= photo endpoints =======================

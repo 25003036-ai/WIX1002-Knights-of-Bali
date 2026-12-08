@@ -1,8 +1,10 @@
 import exceptions.DuplicateJoinException;
+import exceptions.EventClosedException;
 import exceptions.EventFullException;
 import exceptions.InvalidTrashInputException;
 import exceptions.MissingEvidenceException;
 import exceptions.UnauthorizedAccessException;
+import exceptions.UnverifiedEvidenceException;
 
 // Core business logic (Member 2). Plain arrays + int counters only;
 // linear search, Bubble Sort on a copied array for the leaderboard.
@@ -14,6 +16,8 @@ public class BaliEcoManager {
     private static final int MAX_SPOTS = 100;
     private static final int MAX_EVENTS = 50;
     private static final int MAX_LOGS = 200;
+    // Organizer-set event reward range (Subak redesign).
+    public static final int MAX_EVENT_POINTS = 200;
 
     private User[] users = new User[MAX_USERS];
     private int userCount = 0;
@@ -75,6 +79,19 @@ public class BaliEcoManager {
             }
         }
         return "";
+    }
+
+    // The server's rule for a dirty-spot report: a photo the vision model
+    // explicitly judged "clean" is refused. An unchecked photo (AI offline)
+    // or an "unsure" / "rubbish" verdict passes.
+    public void checkEvidence(String photoFileName) throws UnverifiedEvidenceException {
+        String verdict = photoVerdict(photoFileName);
+        if (verdict.startsWith("clean")) {
+            String detail = verdict.indexOf('|') >= 0
+                    ? verdict.substring(verdict.indexOf('|') + 1) : "";
+            throw new UnverifiedEvidenceException("The AI saw no rubbish in this photo"
+                    + (detail.isEmpty() ? "" : ": " + detail));
+        }
     }
 
     // ---------- load hooks used by FileManager during startup reload ----------
@@ -393,7 +410,9 @@ public class BaliEcoManager {
 
     // ---------- leaderboard (Bubble Sort on a copied array) ----------
 
-    // Lines: Rank|Name|Role|Points|Level|Badge, or "" when no users exist.
+    // Lines: Rank|Name|Role|Points|Level|Badge|Tier|AvatarPhoto, or "" when
+    // no users exist. Tier and avatar are appended last so older readers of
+    // the first fields still work.
     public String getLeaderboard() {
         if (userCount == 0) {
             return "";
@@ -418,7 +437,26 @@ public class BaliEcoManager {
                 result += "\n";
             }
             result += (i + 1) + "|" + u.getName() + "|" + u.getRole() + "|"
-                    + u.getPoints() + "|" + u.getLevel() + "|" + u.getBadgeName();
+                    + u.getPoints() + "|" + u.getLevel() + "|" + u.getBadgeName()
+                    + "|" + u.getTierName() + "|" + u.getAvatarPhoto();
+        }
+        return result;
+    }
+
+    // ---------- tiers (Subak redesign) ----------
+
+    // Lines: Tier|Name|MinLevel|MaxLevel|Meaning|Reward (MaxLevel "+" for
+    // the top tier). The rule itself lives in User.tierForLevel.
+    public String getTiersText() {
+        String result = "";
+        for (int i = 0; i < User.TIER_NAMES.length; i++) {
+            if (i > 0) {
+                result += "\n";
+            }
+            String max = i + 1 < User.TIER_MIN_LEVEL.length
+                    ? String.valueOf(User.TIER_MIN_LEVEL[i + 1] - 1) : "+";
+            result += (i + 1) + "|" + User.TIER_NAMES[i] + "|" + User.TIER_MIN_LEVEL[i]
+                    + "|" + max + "|" + User.TIER_MEANINGS[i] + "|" + User.TIER_REWARDS[i];
         }
         return result;
     }
@@ -596,6 +634,18 @@ public class BaliEcoManager {
     public CleanupEvent createEvent(String userId, String title, String category,
             String date, int maxCap, double latitude, double longitude)
             throws UnauthorizedAccessException {
+        return createEvent(userId, title, category, date, maxCap, latitude, longitude, 0);
+    }
+
+    // Subak overload: the organizer also sets the reward points
+    // (0..MAX_EVENT_POINTS) and is recorded as the event's organizer.
+    // Out-of-range points return null like any other bad input.
+    public CleanupEvent createEvent(String userId, String title, String category,
+            String date, int maxCap, double latitude, double longitude, int rewardPoints)
+            throws UnauthorizedAccessException {
+        if (rewardPoints < 0 || rewardPoints > MAX_EVENT_POINTS) {
+            return null;
+        }
         User user = findUserById(userId);
         if (user == null || !user.canCreateEvent()) {
             throw new UnauthorizedAccessException("Only Organizers can create events");
@@ -612,6 +662,8 @@ public class BaliEcoManager {
         }
         CleanupEvent event = new CleanupEvent(nextEventId(), safeTitle, safeCategory,
                 safeDate, maxCap, latitude, longitude);
+        event.setRewardPoints(rewardPoints);
+        event.setOrganizerId(user.getUserId());
         events[eventCount] = event;
         eventCount++;
         // +50 HOST_EVENT, awarded only to Organizers.
@@ -623,8 +675,9 @@ public class BaliEcoManager {
 
     // Duplicate join is checked BEFORE capacity so a repeat member is never
     // told the event is full (which would hide the real reason).
+    // A completed event takes no new participants (EventClosedException).
     public String joinEvent(String userId, String eventId)
-            throws DuplicateJoinException, EventFullException {
+            throws DuplicateJoinException, EventFullException, EventClosedException {
         User user = findUserById(userId);
         if (user == null) {
             return null;
@@ -636,6 +689,9 @@ public class BaliEcoManager {
         if (event.hasParticipant(userId)) {
             throw new DuplicateJoinException("Already joined this event");
         }
+        if (event.isCompleted()) {
+            throw new EventClosedException("This event is already completed");
+        }
         if (event.isFull()) {
             throw new EventFullException("Event is already full!");
         }
@@ -645,6 +701,65 @@ public class BaliEcoManager {
         fileManager.saveEvents(this);
         fileManager.saveUsers(this);
         return "Joined event!";
+    }
+
+    // ---------- organizer controls (Subak redesign) ----------
+
+    // Changes the reward of an open event. Only an organizer who manages
+    // the event may do it (its own organizer, or any organizer for an older
+    // event with no recorded organizer). Returns null when the user or the
+    // event is unknown or the points are out of range.
+    public String setEventPoints(String userId, String eventId, int rewardPoints)
+            throws UnauthorizedAccessException, EventClosedException {
+        User user = findUserById(userId);
+        CleanupEvent event = findEventById(eventId);
+        if (user == null || event == null) {
+            return null;
+        }
+        if (!user.canCreateEvent() || !event.isManagedBy(user.getUserId())) {
+            throw new UnauthorizedAccessException(
+                    "Only this event's organizer can change its points");
+        }
+        if (event.isCompleted()) {
+            throw new EventClosedException("This event is already completed");
+        }
+        if (rewardPoints < 0 || rewardPoints > MAX_EVENT_POINTS) {
+            return null;
+        }
+        event.setRewardPoints(rewardPoints);
+        fileManager.saveEvents(this);
+        return "Event points set to " + rewardPoints;
+    }
+
+    // Marks the event completed and pays its reward to every participant,
+    // exactly once. Returns "paidCount|rewardPoints", or null when the
+    // user or the event is unknown.
+    public String completeEvent(String userId, String eventId)
+            throws UnauthorizedAccessException, EventClosedException {
+        User user = findUserById(userId);
+        CleanupEvent event = findEventById(eventId);
+        if (user == null || event == null) {
+            return null;
+        }
+        if (!user.canCreateEvent() || !event.isManagedBy(user.getUserId())) {
+            throw new UnauthorizedAccessException(
+                    "Only this event's organizer can complete it");
+        }
+        if (event.isCompleted()) {
+            throw new EventClosedException("This event is already completed");
+        }
+        event.markCompleted();
+        int paid = 0;
+        for (int i = 0; i < event.getParticipantCount(); i++) {
+            User participant = findUserById(event.getParticipantAt(i));
+            if (participant != null) {
+                participant.addPoints(event.getRewardPoints());
+                paid++;
+            }
+        }
+        fileManager.saveEvents(this);
+        fileManager.saveUsers(this);
+        return paid + "|" + event.getRewardPoints();
     }
 
     private CleanupEvent findEventById(String eventId) {
@@ -702,6 +817,29 @@ public class BaliEcoManager {
 
     public boolean hasSpotPhoto(String fileName) {
         return fileManager.hasPhoto(fileName);
+    }
+
+    // ---------- profile picture ----------
+
+    // Sets (or, with "", clears) a user's profile picture. The photo must
+    // already be stored in data/photos/ AND have been uploaded by this same
+    // user (stored names start with "<UserID>_"), so nobody can borrow
+    // another person's picture. Returns false for an unknown user or a
+    // photo that fails either check.
+    public boolean setUserAvatar(String userId, String photoName) {
+        User user = findUserById(userId);
+        if (user == null) {
+            return false;
+        }
+        String name = photoName == null ? "" : photoName.trim();
+        if (!name.isEmpty()) {
+            if (!name.startsWith(user.getUserId() + "_") || !fileManager.hasPhoto(name)) {
+                return false;
+            }
+        }
+        user.setAvatarPhoto(name);
+        fileManager.saveUsers(this);
+        return true;
     }
 
     // ---------- summary report ----------

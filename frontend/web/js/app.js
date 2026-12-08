@@ -1,7 +1,7 @@
 // ==================== app.js ====================
-// Page router + session for the Knights of Bali web client.
+// Page router + session for the Subak web client (Knights of Bali).
 //
-// Thin client, exactly like the C# one: JS never computes points, levels,
+// Thin client: JS never computes points, levels,
 // badges or permissions — every value on screen is echoed from the Java
 // backend's pipe protocol. The session holds what /api/login reported and
 // is refreshed by asking /api/login again, never by counting locally.
@@ -26,6 +26,11 @@ KOB.session = {
   level: 0,
   badge: "",
   token: "",
+  // Subak tier, as Java reported it at login (never computed here).
+  tierNumber: 0,
+  tierName: "",
+  // Profile picture file name in data/photos/ ("" = pixel avatar).
+  avatar: "",
 
   // The password never leaves this tab: it is kept in memory only so
   // refresh() can re-ask /api/login (the profile endpoint) without the
@@ -46,12 +51,16 @@ KOB.session = {
       name: this.name,
       points: this.points,
       level: this.level,
-      badge: this.badge
+      badge: this.badge,
+      tierNumber: this.tierNumber,
+      tierName: this.tierName,
+      avatar: this.avatar
     };
   },
 
   // Loads the profile from the backend
-  // (OK|ROLE|UserID|Name|Points|Level|Badge|Token). Resolves to null on
+  // (OK|ROLE|UserID|Name|Points|Level|Badge|Token|TierNumber|TierName|Avatar).
+  // Resolves to null on
   // success, or the reply text on failure.
   login: function (userId, password) {
     var self = this;
@@ -65,6 +74,9 @@ KOB.session = {
       self.level = parseInt(f[5], 10) || 0;
       self.badge = f[6] || "";
       self.token = f[7] || "";
+      self.tierNumber = parseInt(f[8], 10) || 0;
+      self.tierName = f[9] || "";
+      self.avatar = f[10] || "";
       self.password = password;
       return null;
     });
@@ -87,6 +99,9 @@ KOB.session = {
     this.level = 0;
     this.badge = "";
     this.token = "";
+    this.tierNumber = 0;
+    this.tierName = "";
+    this.avatar = "";
     this.password = "";
   }
 };
@@ -139,16 +154,23 @@ KOB.restoreSession = function (saved) {
   KOB.session.points = parseInt(profile.points, 10) || 0;
   KOB.session.level = parseInt(profile.level, 10) || 0;
   KOB.session.badge = profile.badge || "";
+  KOB.session.tierNumber = parseInt(profile.tierNumber, 10) || 0;
+  KOB.session.tierName = profile.tierName || "";
+  KOB.session.avatar = profile.avatar || "";
   KOB.session.password = "";
 };
 
 // ---------- router ----------
 
-KOB.TABS = ["map", "events", "eco", "ai", "me"];
+KOB.TABS = ["profile", "map", "events", "leaderboard"];
 
 KOB.TAB_TITLES = {
-  map: "Map", events: "Events", eco: "Eco", ai: "AI", me: "Me"
+  profile: "Profile", map: "Map", events: "Events", leaderboard: "Leaderboard"
 };
+
+// Old links still land somewhere sensible. The AI sorter now lives on the
+// map ("Sort waste"), so #sort / #ai open the map.
+KOB.TAB_ALIASES = { eco: "profile", me: "profile", ai: "map", sort: "map" };
 
 // Hooks for later phases: { tab: { onShow: function } }.
 KOB.pages = {};
@@ -160,7 +182,9 @@ KOB.showScreen = function (id) {
 };
 
 KOB.showTab = function (tab) {
+  if (KOB.TAB_ALIASES[tab]) { tab = KOB.TAB_ALIASES[tab]; }
   if (KOB.TABS.indexOf(tab) === -1) { tab = "map"; }
+  KOB.closeAccountMenu();
   if (!KOB.session.isLoggedIn()) { KOB.showScreen("welcome"); return; }
 
   KOB.showScreen("app");
@@ -180,8 +204,9 @@ KOB.showTab = function (tab) {
     }
   });
 
-  document.getElementById("tab-title").textContent = KOB.TAB_TITLES[tab];
-  document.title = KOB.TAB_TITLES[tab] + " — Knights of Bali";
+  KOB.currentTab = tab;
+  document.getElementById("tab-title").textContent = KOB.t(KOB.TAB_TITLES[tab]);
+  document.title = KOB.t(KOB.TAB_TITLES[tab]) + " — Subak";
 
   var page = KOB.pages[tab];
   if (page && typeof page.onShow === "function") { page.onShow(); }
@@ -208,27 +233,79 @@ KOB.sessionExpired = function () {
 
 // ---------- app header / profile card ----------
 
+KOB.ROLE_NAMES = {
+  LOCAL: "Local volunteer", TOURIST: "Tourist volunteer",
+  ORGANIZER: "Event organizer", GOV: "Government employee"
+};
+
+KOB.roleName = function (role) {
+  return KOB.ROLE_NAMES[role] ? KOB.t(KOB.ROLE_NAMES[role]) : (role || "");
+};
+
 KOB.renderUser = function () {
   var s = KOB.session;
-  document.getElementById("head-user").textContent = s.name + " · " + s.role;
+  document.getElementById("head-user").textContent = s.name;
+  document.getElementById("head-avatar").innerHTML = KOB.ui.avatar(s.role, s.userId, s.avatar);
+  document.getElementById("profile-avatar").innerHTML = KOB.ui.avatar(s.role, s.userId, s.avatar);
+  document.getElementById("avatar-remove").hidden = !s.avatar;
   document.getElementById("me-name").textContent = s.name;
   document.getElementById("me-id").textContent = s.userId;
-  document.getElementById("me-role").textContent = s.role;
-  document.getElementById("me-points").textContent = s.points;
-  document.getElementById("me-level").textContent = s.level;
-  document.getElementById("me-badge").textContent = s.badge || "—";
+  document.getElementById("me-role").textContent = KOB.roleName(s.role);
 
   // Role-specific controls are presentation only; the backend remains the
   // authority. The sheet's "Mark cleaned" door is checked per sheet in
   // map.js, so it follows the 5 s refresh too.
   document.getElementById("map-addbin").hidden = !s.isGov();
   document.getElementById("organizer-panel").hidden = !s.isOrganizer();
+  document.getElementById("create-open").hidden = !s.isOrganizer();
+
+  if (KOB.ecoView && KOB.ecoView.renderCard) { KOB.ecoView.renderCard(); }
+};
+
+// ---------- the avatar menu: user ID, switch account, log out ----------
+
+KOB.closeAccountMenu = function () {
+  var menu = document.getElementById("account-menu");
+  var button = document.getElementById("account-btn");
+  if (!menu || menu.hidden) { return; }
+  menu.hidden = true;
+  button.setAttribute("aria-expanded", "false");
+};
+
+KOB.bindAccountMenu = function () {
+  var menu = document.getElementById("account-menu");
+  var button = document.getElementById("account-btn");
+  button.addEventListener("click", function (e) {
+    e.stopPropagation();
+    var open = menu.hidden;
+    menu.hidden = !open;
+    button.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) { document.getElementById("btn-switch").focus(); }
+  });
+  menu.addEventListener("click", function (e) { e.stopPropagation(); });
+  document.addEventListener("click", KOB.closeAccountMenu);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && !menu.hidden) {
+      KOB.closeAccountMenu();
+      button.focus();
+    }
+  });
 };
 
 KOB.openMain = function () {
   KOB.renderUser();
   location.hash = "#map";
   KOB.showTab("map");
+};
+
+// Java stores event dates as yyyy-mm-dd; show them the reader's way.
+KOB.eventDate = function (text, withYear) {
+  var date = new Date(String(text) + "T00:00:00");
+  if (isNaN(date.getTime())) { return text || ""; }
+  var options = withYear
+    ? { day: "numeric", month: "short", year: "numeric" }
+    : { weekday: "short", day: "numeric", month: "short" };
+  return new Intl.DateTimeFormat(KOB.i18n.locale(), options).format(date);
 };
 
 KOB.showError = function (elementId, message) {
@@ -355,7 +432,10 @@ KOB.bindAuth = function () {
 };
 
 KOB.bindMain = function () {
+  KOB.bindAccountMenu();
+
   document.getElementById("btn-logout").addEventListener("click", function () {
+    KOB.closeAccountMenu();
     // Revoke the session server-side, then forget everything locally.
     // A failure (backend down) still logs the user out of this tab.
     KOB.api.logout(KOB.session.token);
@@ -369,6 +449,7 @@ KOB.bindMain = function () {
   // the session is still logged in, so a hash change would route back
   // into the app. "Log out" (which clears the session) owns the hash.
   document.getElementById("btn-switch").addEventListener("click", function () {
+    KOB.closeAccountMenu();
     KOB.showScreen("signin");
     document.getElementById("signin-id").focus();
   });
@@ -377,6 +458,17 @@ KOB.bindMain = function () {
     item.addEventListener("click", function () {
       KOB.showTab(item.getAttribute("data-tab"));
     });
+  });
+  document.getElementById("btn-myprofile").addEventListener("click", function () {
+    KOB.closeAccountMenu();
+  });
+
+  // A new language: re-render everything built from pieces (role names,
+  // counts, dates) by showing the current tab again.
+  KOB.i18n.onChange(function () {
+    if (!KOB.session.isLoggedIn()) { return; }
+    KOB.renderUser();
+    if (KOB.currentTab) { KOB.showTab(KOB.currentTab); }
   });
 
   // Clicking a nav anchor changes the hash, which hashchange would route;

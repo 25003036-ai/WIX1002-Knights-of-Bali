@@ -1,266 +1,341 @@
 /* ==================== eco.css ====================
-   Phase 7: the Eco, AI and Me pages.
+   Profile (portrait + picture upload, name, level, tier, badges, recent
+   events), Leaderboard, the AI sorter answer, and the shared photo
+   picker / AI verdict used by the report and government sheets. */
 
-   Three quiet reading pages in the shared grid language (square corners,
-   hairlines, one serif number per page):
-     * Eco — the points tally above a hairline progress track (points % 100,
-       the remainder of Java's own (points / 100) + 1 rule), and the
-       leaderboard as a table of record with the signed-in row tinted jade;
-     * AI — one question, one answer; the answer is the page's serif
-       speaking voice, jade-barred when the AI answered, brass-barred and
-       labelled when Java sent the offline rule;
-     * Me — the Phase 2 card, unchanged in shape. */
+/* ---------- profile ---------- */
 
-.page-error[hidden],
-.form-error[hidden] { display: none; }
+.page-profile { padding: var(--s5) var(--s4) var(--s7); }
 
-/* ---------------- Eco: the record card ---------------- */
+.profile-grid {
+  width: min(1140px, 100%);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr);
+  grid-template-areas:
+    "id     level"
+    "recent tier"
+    "recent badges";
+  gap: var(--s5) var(--s6);
+  align-items: start;
+}
 
-.eco-card {
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  padding: 18px;
+.profile-id {
+  grid-area: id;
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  gap: var(--s5);
+  align-items: center;
+  padding: var(--s5);
+  border-radius: var(--radius);
+  background: linear-gradient(120deg, #FFFFFF 0%, var(--soft) 100%);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
 }
 
-.eco-card .who-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
+.portrait-wrap { position: relative; flex: none; }
+.portrait {
+  width: 132px; height: 132px;
+  background: var(--soft);
+  box-shadow: 0 0 0 4px #FFFFFF, 0 0 0 5px var(--line), var(--shadow);
 }
-
-.eco-card h3 {
-  font-family: var(--serif);
-  font-size: 21px;
-  font-weight: 700;
-  color: var(--ink);
+.portrait.is-new { animation: portrait-pop 0.5s var(--ease); }
+@keyframes portrait-pop { 40% { transform: scale(1.06); } }
+.portrait-wrap.is-busy .portrait { opacity: 0.5; }
+.portrait-wrap.is-busy::after {
+  content: "";
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 28px; height: 28px;
+  margin: -14px 0 0 -14px;
+  border-radius: 50%;
+  border: 3px solid var(--plum);
+  border-right-color: transparent;
+  animation: spin 0.7s linear infinite;
 }
-
-.eco-role {
-  font-size: 12.5px;
-  color: var(--brass);
-  white-space: nowrap;
+.portrait-edit {
+  position: absolute;
+  right: 2px; bottom: 2px;
+  width: 40px; height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--plum);
+  box-shadow: 0 0 0 3px #FFFFFF, var(--shadow);
+  cursor: pointer;
+  transition: transform 0.15s var(--ease), background-color 0.15s;
 }
+.portrait-edit svg { width: 18px; height: 18px; fill: #FFFFFF; }
+.portrait-edit:hover { background: var(--plum-hi); transform: scale(1.08); }
+.portrait-edit:active { transform: scale(0.94); }
+#avatar-file:focus-visible + * , .portrait-wrap:focus-within .portrait-edit { outline: 3px solid var(--scroll); outline-offset: 2px; }
 
-/* The tally: the page's one serif number — Java's points, echoed. */
-
-.eco-tally-row {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-top: 2px;
+.plates { display: grid; gap: var(--s2); justify-items: start; min-width: 0; }
+.name-plate { font: 700 28px/1.15 var(--display); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.role-plate {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--plum);
+  font: 600 14px/1.3 var(--body);
 }
+.avatar-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s1); }
+.avatar-btn { min-height: 36px; padding: 0 var(--s4); font-size: 14px; cursor: pointer; }
+.avatar-status { font-size: 13px; color: var(--plum); }
+.avatar-status.is-error { color: var(--rose); }
 
-.eco-tally {
-  font-family: var(--serif);
-  font-size: 40px;
-  font-weight: 700;
-  line-height: 1;
-  color: var(--sea);
+.level-box {
+  grid-area: level;
+  display: grid;
+  gap: var(--s3);
+  padding: var(--s5);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
 }
-
-.eco-tally-row .unit {
-  font-size: 13px;
-  color: var(--muted);
+.level-row { display: flex; align-items: center; gap: var(--s3); }
+.level-gem {
+  width: 56px; height: 56px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--scroll), var(--plum));
+  font: 700 24px/1 var(--display);
+  color: #FFFFFF;
+  box-shadow: 0 4px 12px rgba(30, 122, 76, 0.3);
 }
-
-/* The track: a hairline channel, a jade fill. The width is set inline by
-   eco.js as points % 100 — the remainder Java's level rule leaves behind. */
-
-.eco-track {
-  height: 8px;
-  background: var(--stone);
-  border: 1px solid var(--rule);
+.level-track {
+  flex: 1;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  overflow: hidden;
+  position: relative;
 }
-
-.eco-bar {
+.level-bar {
   height: 100%;
-  background: var(--jade);
-  transition: width 200ms ease;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--scroll), var(--plum));
+  transition: width 0.6s var(--ease);
+}
+.level-count { font: 600 14px/1 var(--display); color: var(--mist); }
+.level-note { color: var(--mist); font-size: 14px; }
+
+.bar-title {
+  padding: var(--s4) var(--s4) 0;
+  font: 700 18px/1.2 var(--display);
 }
 
-.eco-bar-note {
-  font-size: 13px;
-  color: var(--muted);
+.recent {
+  grid-area: recent;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+.recent-list { display: grid; gap: var(--s2); padding: var(--s3); }
+.recent-item {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: var(--s4);
+  padding: var(--s3);
+  border-radius: var(--radius-sm);
+  background: var(--night);
+  transition: background-color 0.15s;
+}
+.recent-item:hover { background: var(--soft); }
+.recent-art { aspect-ratio: 2 / 1; overflow: hidden; border-radius: 6px; }
+.recent-art svg { display: block; width: 100%; height: 100%; }
+.recent-body { display: grid; align-content: start; gap: 2px; }
+.recent-body h3 { font: 700 16px/1.25 var(--body); }
+.recent-body p { color: var(--mist); font-size: 14px; }
+.recent-state { color: var(--parchment) !important; font-weight: 600; }
+.recent-state.is-done { color: var(--plum) !important; }
+.recent-empty { padding: 0 var(--s4) var(--s4); color: var(--mist); }
+
+.tier-box {
+  grid-area: tier;
+  display: grid;
+  gap: var(--s3);
+  padding: var(--s5);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+.tier-now { display: flex; gap: var(--s4); align-items: center; }
+.tier-emblem {
+  width: 72px; height: 72px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #3FAE73, var(--plum));
+  font: 700 32px/1 var(--display);
+  color: #FFFFFF;
+  box-shadow: 0 6px 16px rgba(30, 122, 76, 0.28);
+}
+.tier-emblem.tier-4 { background: linear-gradient(135deg, #2A8C84, #1B5F5A); }
+.tier-emblem.tier-5 { background: linear-gradient(135deg, #F0B24A, #C9811A); }
+.tier-copy { flex: 1; display: grid; gap: 2px; font-size: 15px; }
+.tier-label { color: var(--mist); }
+.tier-reward { font-size: 14px; color: var(--mist); }
+.tier-ladder summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; color: var(--plum); }
+.tier-ladder summary:hover { text-decoration: underline; }
+.ladder { list-style: none; margin: 0 0 var(--s3); padding: 0; display: grid; gap: var(--s1); }
+.ladder li {
+  display: grid;
+  grid-template-columns: 7.5em 7em 1fr;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius-sm);
+  background: var(--night);
+  font-size: 14px;
+}
+.ladder li.is-current { background: var(--soft); box-shadow: inset 3px 0 0 var(--plum); }
+.ladder-range { color: var(--mist); }
+
+.badge-box {
+  grid-area: badges;
+  padding: var(--s5);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+.badges { list-style: none; margin: var(--s3) 0; padding: 0; display: flex; gap: var(--s3); flex-wrap: wrap; }
+.badge { display: grid; justify-items: center; gap: 2px; width: 104px; text-align: center; }
+.badge img { width: 72px; height: 72px; image-rendering: pixelated; filter: grayscale(1); opacity: 0.35; transition: transform 0.2s var(--ease); }
+.badge.is-earned img { filter: hue-rotate(232deg) saturate(0.85); opacity: 1; }
+.badge.is-earned:hover img { transform: scale(1.08) rotate(-4deg); }
+.badge-name { font-size: 13px; font-weight: 700; }
+.badge-need { font-size: 12px; color: var(--mist); }
+.badge-now { color: var(--mist); font-size: 14px; }
+
+@media (max-width: 899px) {
+  .profile-grid {
+    grid-template-columns: 1fr;
+    grid-template-areas: "id" "level" "tier" "badges" "recent";
+    gap: var(--s4);
+  }
+  .portrait { width: 96px; height: 96px; }
+  .portrait-edit { width: 34px; height: 34px; }
+  .name-plate { font-size: 22px; }
+  .recent-item { grid-template-columns: 110px 1fr; }
+  .badge { width: 80px; }
+  .badge img { width: 52px; height: 52px; }
+  .ladder li { grid-template-columns: 1fr auto; }
+  .ladder-reward { grid-column: 1 / -1; }
+}
+@media (max-width: 479px) {
+  .profile-id { flex-direction: column; text-align: center; }
+  .plates { justify-items: center; }
 }
 
-.eco-facts { display: block; }
+/* ---------- leaderboard ---------- */
 
-.eco-facts div {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 7px 0;
-  border-top: 1px solid var(--rule);
-}
-
-.eco-facts div:first-child { border-top: 0; }
-
-.eco-facts dt { color: var(--muted); font-size: 13.5px; }
-.eco-facts dd { font-weight: 600; }
-
-/* ---------------- Eco: the leaderboard ---------------- */
-
-.board {
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  padding: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
-.board-heading {
-  font-family: var(--serif);
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--sea);
-  margin-bottom: 10px;
-}
-
-/* A table of record: rank and points in the serif voice, name between,
-   level and badge as the quiet second line. The signed-in volunteer's row
-   carries the jade tint — the one row that is theirs. */
-
+.board { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
 .board-row {
   display: grid;
-  grid-template-columns: 34px 1fr auto;
-  grid-template-rows: auto auto;
-  column-gap: 10px;
-  padding: 10px 8px;
-  border-top: 1px solid var(--rule);
+  grid-template-columns: 52px 40px 1fr auto;
+  grid-template-areas: "rank face who points" "rank face meta meta";
+  align-items: center;
+  column-gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  animation: rise 0.3s var(--ease) both;
+  transition: transform 0.15s var(--ease);
 }
-
-.board-row:first-of-type { border-top: 0; }
-
-.board-row.is-me { background: var(--jade-tint); }
-
-.board-rank {
-  grid-row: 1 / span 2;
-  font-family: var(--serif);
-  font-size: 19px;
+.board-row:hover { transform: translateX(3px); }
+.board-rank { grid-area: rank; font: 700 22px/1 var(--display); color: var(--mist); text-align: center; }
+.board-row .avatar { grid-area: face; width: 40px; height: 40px; }
+.board-who { grid-area: who; display: grid; min-width: 0; }
+.board-who strong { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-who span { color: var(--mist); font-size: 13px; }
+.board-who .board-you {
+  justify-self: start;
+  margin-top: 2px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--plum);
+  color: #FFFFFF;
+  font-size: 11px;
   font-weight: 700;
-  color: var(--brass);
-  align-self: center;
+}
+.board-points { grid-area: points; font: 700 18px/1 var(--display); color: var(--plum); }
+.board-meta { grid-area: meta; color: var(--mist); font-size: 13px; }
+.board-row.top-1 { background: linear-gradient(90deg, #FFF6E6, #FFFFFF 60%); border-color: #F3D9A8; }
+.board-row.top-1 .board-rank { color: #C9811A; }
+.board-row.top-2 { background: linear-gradient(90deg, #F1F4F2, #FFFFFF 60%); }
+.board-row.top-2 .board-rank { color: #7D8A82; }
+.board-row.top-3 { background: linear-gradient(90deg, #FBEEE6, #FFFFFF 60%); }
+.board-row.top-3 .board-rank { color: #B0683E; }
+.board-row.is-me { box-shadow: 0 0 0 2px var(--scroll), var(--shadow); }
+
+@media (max-width: 719px) {
+  .board-row { grid-template-columns: 32px 40px 1fr auto; padding: var(--s3); }
+  .board-rank { font-size: 18px; }
+  .board-who strong { white-space: normal; overflow-wrap: anywhere; font-size: 15px; }
+  .board-points { font-size: 16px; white-space: nowrap; }
 }
 
-.board-who {
-  font-weight: 600;
-  font-size: 14.5px;
-  color: var(--ink);
+@media (min-width: 720px) {
+  .board-row { grid-template-columns: 56px 44px 1fr 220px 110px; grid-template-areas: "rank face who meta points"; }
+  .board-row .avatar { width: 44px; height: 44px; }
+  .board-points { text-align: right; }
 }
 
-.board-points {
-  font-family: var(--serif);
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--sea);
-  justify-self: end;
-}
+/* ---------- AI sorter answer ---------- */
 
-.board-meta {
-  grid-column: 2 / span 2;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-.board-empty {
-  border: 1px dashed var(--brass-light);
-  background: var(--surface);
-  padding: 24px;
-  text-align: center;
-}
-
-.board-empty strong { display: block; color: var(--ink); }
-.board-empty span { font-size: 13px; color: var(--muted); }
-
-/* ---------------- AI page ---------------- */
-
-.ai-panel {
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  padding: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.ai-panel h3 {
-  font-family: var(--serif);
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--sea);
-}
-
-.ai-panel-note {
-  font-size: 13px;
-  color: var(--muted);
-  margin-top: -6px;
-}
-
-#ai-item { text-transform: none; }
-
-/* The wait: said plainly, never a spinner pretending to be quick. */
-
-.ai-wait {
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.ai-wait[hidden] { display: none; }
-
-/* The answer: the page's serif speaking voice, one bar of colour to say
-   which kind of reply it is — jade for the AI's advice, brass for the
-   offline rule Java sent instead. */
-
+.ai-wait { color: var(--mist); font-size: 14px; }
 .ai-answer {
-  border-left: 3px solid var(--jade);
-  background: var(--jade-tint);
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s4);
+  border-radius: var(--radius-sm);
+  background: var(--soft);
+  box-shadow: inset 4px 0 0 var(--jade);
+  animation: rise 0.3s var(--ease);
 }
+.ai-answer.is-fallback { background: #FFF4E3; box-shadow: inset 4px 0 0 var(--marigold); }
+.ai-answer-word { font: 700 16px/1.2 var(--display); color: var(--plum); }
+.ai-answer.is-fallback .ai-answer-word { color: #9A5A07; }
+.ai-answer-text { white-space: pre-line; font-size: 15px; }
 
-.ai-answer.is-fallback {
-  border-left-color: var(--brass);
-  background: var(--paper);
+/* ---------- report / gov sheets: photo pickers and the AI verdict ---------- */
+
+.photo-pick {
+  position: relative;
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s4);
+  border-radius: var(--radius);
+  background: var(--night);
+  border: 2px dashed #B9D6C2;
+  transition: border-color 0.15s, background-color 0.15s;
 }
+.photo-pick:hover { border-color: var(--scroll); background: var(--soft); }
+.photo-btn { justify-self: start; gap: var(--s2); }
+.photo-btn svg { width: 16px; height: 16px; fill: currentColor; }
+.photo-pick input[type="file"]:focus-visible + .photo-btn { outline: 3px solid var(--scroll); outline-offset: 2px; }
+.photo-preview { width: 100%; max-height: 220px; object-fit: cover; border-radius: var(--radius-sm); animation: fade 0.3s var(--ease); }
+.photo-copy { color: var(--mist); font-size: 14px; }
+.photo-copy strong { color: var(--parchment); }
+.photo-name { font-size: 12px; color: var(--mist); word-break: break-all; }
+.report-status { color: var(--mist); font-size: 14px; }
 
-.ai-answer[hidden] { display: none; }
-
-.ai-answer-word {
-  font-size: 12.5px;
-  color: var(--muted);
+.verdict {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--s2);
+  padding: var(--s3);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  animation: rise 0.3s var(--ease);
 }
-
-.ai-answer.is-fallback .ai-answer-word { color: var(--brass); }
-
-.ai-answer-text {
-  font-family: var(--serif);
-  font-size: 16px;
-  line-height: 1.6;
-  color: var(--ink);
-}
-
-/* ---------------- Me page ---------------- */
-
-.me-status {
-  color: var(--danger-text);
-  font-size: 13.5px;
-}
-
-.me-status[hidden] { display: none; }
-
-/* A two-button row: the quiet action beside the decisive one. */
-.profile-actions {
-  display: flex;
-  gap: 10px;
-}
-
-.profile-actions .btn { flex: 1; }
-
-.profile-card .profile-actions .btn { align-self: stretch; }
+.verdict-dot { grid-row: span 2; width: 12px; height: 12px; margin-top: 5px; border-radius: 50%; background: var(--mist); }
+.verdict-word { font-size: 15px; }
+.verdict-detail { grid-column: 2; font-size: 13px; color: var(--mist); }
+.verdict--rubbish .verdict-dot { background: var(--jade); }
+.verdict--clean { background: #FCEDEC; }
+.verdict--clean .verdict-dot { background: var(--rose); }
+.verdict--unsure .verdict-dot, .verdict--offline .verdict-dot { background: var(--marigold); }

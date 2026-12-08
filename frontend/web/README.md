@@ -5,8 +5,8 @@ on the island map, join a clean-up, earn points and rise through five
 Balinese tiers. This is the browser version, served by the Java backend
 itself. Open `http://localhost:8080/` and the whole thing runs in the tab
 — no build step, no npm, no CORS. The five tabs (Profile, Map, Event,
-Leaderboard, Sort) speak the same pipe protocol as the C# desktop client,
-so both frontends work against the same backend at the same time.
+Leaderboard, Sort) speak the backend's pipe protocol directly, and the
+web client is the app's only frontend.
 
 The look is a night-purple pixel style: a pixel overview of Bali's nine
 regencies opens onto a purple-tinted real map (Leaflet + OpenStreetMap).

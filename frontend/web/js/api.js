@@ -7,7 +7,7 @@
 //     JS never computes points, levels, badges, capacity or permissions.
 //   * Every parameter value is URL-encoded with encodeURIComponent.
 //   * /api/askAI can legitimately take ~38 s, so the timeout is generous
-//     (90 s, like the C# HttpClient); every method resolves instead of
+//     (90 s); every method resolves instead of
 //     rejecting, and a network failure resolves to the exact friendly
 //     ERROR line below, so no caller ever sees an exception.
 //   * Multi-line list replies (leaderboard, spots, events) are returned
@@ -25,7 +25,7 @@ KOB.api = (function () {
   var OFFLINE =
     "ERROR|Cannot connect to Java Backend. Please start Main.java first!";
 
-  // askAI / verifyPhoto can take ~38 s; the C# client allows 90 s.
+  // askAI / verifyPhoto can take ~38 s; the client allows 90 s.
   var TIMEOUT_MS = 90000;
 
   // ---------- transport ----------
@@ -101,14 +101,14 @@ KOB.api = (function () {
     return encodeURIComponent(value === null || value === undefined ? "" : value);
   }
 
-  // Up to 6 decimals, no trailing zeros, always a dot — matches the C#
+  // Up to 6 decimals, no trailing zeros, always a dot — matches the backend
   // Num() ("0.######", invariant culture) so Java parses the same text.
   function num(value) {
     return String(parseFloat(Number(value).toFixed(6)));
   }
 
   // A picked location is sent only when it exists; 0|0 means "unknown" in
-  // the protocol, so an all-zero point is dropped exactly like the C#
+  // the protocol, so an all-zero point is dropped exactly like the backend
   // GeoPoint.Unknown overload.
   function pointParams(point) {
     if (!point) { return ""; }
@@ -251,7 +251,7 @@ KOB.api = (function () {
   // GET /api/photo?name=... -> raw image bytes. Resolves to a Blob whose
   // type is the image MIME (image/jpeg or image/png), or null when the
   // photo is missing or the backend is down — the same "never throws"
-  // promise as the C# DownloadPhoto. NOTE: the backend always answers 200
+  // promise as a photo fetch. NOTE: the backend always answers 200
   // and reports a missing photo as an "ERROR|..." text body, so the body
   // is sniffed, not the status code.
   function downloadPhoto(fileName) {

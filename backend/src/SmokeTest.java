@@ -192,7 +192,7 @@ public class SmokeTest {
         check("ID continues after restart -> U006",
                 afterRestart != null && "U006".equals(afterRestart.getUserId()));
 
-        // 6c. old (pre-coordinate) file widths must still load: the C# map
+        // 6c. old (pre-coordinate) file widths must still load: the web map
         // just falls back to area names for these rows.
         System.out.println("=== RUN 2b: legacy 6/7-field lines ===");
         writeFile("data/users.txt", "LOCAL|U901|Legacy Local|0|1\n");

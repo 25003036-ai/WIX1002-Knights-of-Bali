@@ -681,7 +681,7 @@ public class ApiServer {
         }
         try {
             String reply = aiHelper.ask(item, languageName(param(query, "lang")));
-            // A '|' inside the reply would break the C# split, so swap it out.
+            // A '|' inside the reply would break the client's split, so swap it out.
             return "OK|" + reply.replace("|", "/");
         } catch (AIServiceException e) {
             System.out.println("[ApiServer] AI offline: " + e.getMessage());
@@ -927,8 +927,8 @@ public class ApiServer {
         return nl >= 0 ? text.substring(0, nl) + " ..." : text;
     }
 
-    // Writes the reply as UTF-8 plain text with HTTP 200. C# reads the body
-    // and decides success/failure from the OK| / ERROR| / FALLBACK| prefix.
+    // Writes the reply as UTF-8 plain text with HTTP 200. The web client
+    // reads the body and decides success/failure from the OK| / ERROR| / FALLBACK| prefix.
     private void sendText(HttpExchange exchange, String text) throws IOException {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=UTF-8");

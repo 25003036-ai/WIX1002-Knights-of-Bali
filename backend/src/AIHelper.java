@@ -247,7 +247,7 @@ public class AIHelper {
     }
 
     // The instruction sent to the AI. Asking for plain text (no markdown)
-    // keeps the answer readable in both the console and the C# RichTextBox.
+    // keeps the answer readable in both the console and the web chat card.
     private String buildPrompt(String item) {
         return "You are the AI Waste Sorter of 'Knights of Bali', an app that keeps "
                 + "Bali's beaches and streets clean. A user in Bali asks how to dispose of: \""

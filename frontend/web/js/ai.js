@@ -1,5 +1,6 @@
 // ==================== ai.js ====================
-// Phase 7: the AI page — one question about a waste item, one answer.
+// The AI waste sorter: a sheet on the map page (the separate Sort tab was
+// folded into the map). One question about a waste item, one answer.
 //
 // Thin client rules:
 //   * The advice text is Java's reply, verbatim — OK|<advice> or
@@ -7,6 +8,8 @@
 //     sorting advice and never hides the fact that the AI was offline.
 //   * /api/askAI can take up to ~38 s, so the wait is said plainly and the
 //     button stays disabled until Java answers.
+//   * The chosen interface language is passed along (lang=), so the AI
+//     answers in it.
 
 "use strict";
 
@@ -27,7 +30,7 @@ KOB.aiView = (function () {
     if (busy) { return; }
     var item = el.item.value.trim();
     if (item === "") {
-      showAiError("Type the item you are holding, e.g. oily banana leaf.");
+      showAiError(KOB.t("Type the item you are holding, e.g. oily banana leaf."));
       el.item.focus();
       return;
     }
@@ -36,13 +39,15 @@ KOB.aiView = (function () {
     el.answer.hidden = true;
     busy = true;
     el.send.disabled = true;
-    el.send.textContent = "Asking the AI…";
+    el.send.classList.add("is-busy");
+    el.send.textContent = KOB.t("Asking the AI…");
     el.wait.hidden = false;
 
-    KOB.api.askAI(item).then(function (reply) {
+    KOB.api.askAI(item, KOB.i18n.lang()).then(function (reply) {
       busy = false;
       el.send.disabled = false;
-      el.send.textContent = "Ask the AI";
+      el.send.classList.remove("is-busy");
+      el.send.textContent = KOB.t("Ask the AI");
       el.wait.hidden = true;
 
       if (reply.indexOf("ERROR|") === 0) {
@@ -55,15 +60,32 @@ KOB.aiView = (function () {
       // nobody mistakes it for a live AI verdict.
       var offline = KOB.isFallback(reply);
       el.answer.classList.toggle("is-fallback", offline);
-      el.answerWord.textContent = offline ? "Offline Bali rule" : "Sorting advice";
+      el.answerWord.textContent = KOB.t(offline ? "Offline Bali rule" : "Sorting advice");
       el.answerText.textContent = KOB.apiMessage(reply);
       el.answer.hidden = false;
       el.item.value = "";
     });
   }
 
+  // ---------- open / close (the map's "Sort waste" button) ----------
+
+  function open() {
+    // Only one sheet at a time on the map.
+    ["map-sheet", "report-sheet", "bin-sheet", "clean-sheet"].forEach(function (id) {
+      var sheet = document.getElementById(id);
+      if (sheet) { sheet.hidden = true; }
+    });
+    el.sheet.hidden = false;
+    el.item.focus();
+  }
+
+  function close() {
+    el.sheet.hidden = true;
+  }
+
   function collect() {
     el = {
+      sheet: document.getElementById("ai-sheet"),
       item: document.getElementById("ai-item"),
       send: document.getElementById("ai-send"),
       wait: document.getElementById("ai-wait"),
@@ -77,9 +99,13 @@ KOB.aiView = (function () {
     el.item.addEventListener("keydown", function (e) {
       if (e.key === "Enter") { e.preventDefault(); ask(); }
     });
+    document.getElementById("ai-close").addEventListener("click", close);
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !el.sheet.hidden) { close(); }
+    });
   }
 
   document.addEventListener("DOMContentLoaded", collect);
 
-  return {};
+  return { open: open, close: close };
 })();

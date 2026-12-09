@@ -23,6 +23,6 @@ rem Give ApiServer a moment to bind port 8080 before the app polls it.
 timeout /t 4 /nobreak >nul
 
 echo Opening the app...
-start "" "frontend\KnightsOfBaliUI\bin\Debug\net8.0-windows10.0.19041.0\KnightsOfBaliUI.exe"
+start "" "http://localhost:8080/"
 
 exit /b 0

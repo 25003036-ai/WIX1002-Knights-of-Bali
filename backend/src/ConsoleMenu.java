@@ -2,6 +2,7 @@ import java.util.Scanner;
 
 import exceptions.AIServiceException;
 import exceptions.DuplicateJoinException;
+import exceptions.EventClosedException;
 import exceptions.EventFullException;
 import exceptions.InvalidTrashInputException;
 import exceptions.MissingEvidenceException;
@@ -10,7 +11,7 @@ import exceptions.UnauthorizedAccessException;
 // ==================== ConsoleMenu.java ====================
 // Written by Member 3 (AI, HTTP Bridge, CLI).
 // Backup text interface using java.util.Scanner (WIX1002 requirement).
-// It calls the SAME BaliEcoManager methods as the C# GUI, and shows a
+// It calls the SAME BaliEcoManager methods as the web app, and shows a
 // different menu for each of the 4 user roles:
 //   LOCAL / TOURIST : report dirty spots
 //   ORGANIZER       : create events, generate impact report
@@ -112,7 +113,9 @@ public class ConsoleMenu {
         } else if (role.equals("ORGANIZER")) {
             System.out.println("8. Create a new event / campaign");
             System.out.println("9. Generate impact report");
-            max = 9;
+            System.out.println("10. Set an event's reward points");
+            System.out.println("11. Mark an event complete (pays the points)");
+            max = 11;
         } else if (role.equals("GOV")) {
             System.out.println("8. Add official bin spot");
             System.out.println("9. Verify cleanup (upload photo proof)");
@@ -142,6 +145,8 @@ public class ConsoleMenu {
                 if (role.equals("ORGANIZER")) generateReport();
                 else verifyCleanup();
                 break;
+            case 10: setEventPoints(); break;   // ORGANIZER only (max is 9 otherwise)
+            case 11: completeEvent(); break;
         }
     }
 
@@ -201,6 +206,9 @@ public class ConsoleMenu {
         System.out.println("Level  : " + u.getLevel() + "   [" + progressBar(progress) + "] "
                 + progress + "/100 to next level");
         System.out.println("Badge  : " + u.getBadgeName());
+        int tier = u.getTierNumber();
+        System.out.println("Tier   : " + tier + " " + u.getTierName() + " - reward: "
+                + User.TIER_REWARDS[tier - 1] + " (planned partner reward)");
     }
 
     private void showLeaderboard() {
@@ -213,14 +221,14 @@ public class ConsoleMenu {
             System.out.println("(no users yet)");
             return;
         }
-        System.out.printf("%-5s %-20s %-10s %7s %6s  %s%n",
-                "Rank", "Name", "Role", "Points", "Level", "Badge");
+        System.out.printf("%-5s %-20s %-10s %7s %6s  %-15s %s%n",
+                "Rank", "Name", "Role", "Points", "Level", "Badge", "Tier");
         String[] lines = text.split("\n");
         for (int i = 0; i < lines.length; i++) {
-            String[] f = lines[i].split("\\|", -1);   // Rank|Name|Role|Points|Level|Badge
+            String[] f = lines[i].split("\\|", -1);   // Rank|Name|Role|Points|Level|Badge|Tier
             if (f.length >= 6) {
-                System.out.printf("%-5s %-20s %-10s %7s %6s  %s%n",
-                        f[0], f[1], f[2], f[3], f[4], f[5]);
+                System.out.printf("%-5s %-20s %-10s %7s %6s  %-15s %s%n",
+                        f[0], f[1], f[2], f[3], f[4], f[5], f.length >= 7 ? f[6] : "");
             }
         }
     }
@@ -279,7 +287,9 @@ public class ConsoleMenu {
             if (f.length >= 7) {
                 System.out.println(f[0] + "  " + f[1] + "  (" + f[2] + ", " + f[3] + ")  "
                         + f[5] + "/" + f[4] + " joined"
-                        + ("NONE".equals(f[6]) ? "" : "  -> " + f[6]));
+                        + ("NONE".equals(f[6]) ? "" : "  -> " + f[6])
+                        // Subak: reward points and status are fields 9 and 11
+                        + (f.length >= 12 ? "  [" + f[9] + " pts, " + f[11] + "]" : ""));
             }
         }
     }
@@ -301,6 +311,8 @@ public class ConsoleMenu {
             System.out.println("[DuplicateJoinException] " + e.getMessage());
         } catch (EventFullException e) {
             System.out.println("[EventFullException] " + e.getMessage());
+        } catch (EventClosedException e) {
+            System.out.println("[EventClosedException] " + e.getMessage());
         }
     }
 
@@ -379,10 +391,13 @@ public class ConsoleMenu {
         String category = readText("Category (CLEANUP / FUN RUN / FUNDRAISING / AWARENESS): ");
         String date = readText("Date (YYYY-MM-DD): ");
         int maxCap = readInt("Maximum participants (1-500): ", 1, 500);
+        int points = readInt("Reward points for each volunteer (0-"
+                + BaliEcoManager.MAX_EVENT_POINTS + "): ", 0, BaliEcoManager.MAX_EVENT_POINTS);
         try {
             CleanupEvent event;
             synchronized (manager) {
-                event = manager.createEvent(currentUser.getUserId(), title, category, date, maxCap);
+                event = manager.createEvent(currentUser.getUserId(), title, category, date,
+                        maxCap, 0.0, 0.0, points);
             }
             if (event == null) {
                 System.out.println("[!] Title, category and date are required.");
@@ -391,6 +406,49 @@ public class ConsoleMenu {
             }
         } catch (UnauthorizedAccessException e) {
             System.out.println("[UnauthorizedAccessException] " + e.getMessage());
+        }
+    }
+
+    // Subak: the organizer changes an open event's reward points.
+    private void setEventPoints() {
+        showEvents();
+        String eventId = readText("Event ID: ").toUpperCase();
+        int points = readInt("New reward points (0-" + BaliEcoManager.MAX_EVENT_POINTS + "): ",
+                0, BaliEcoManager.MAX_EVENT_POINTS);
+        try {
+            String result;
+            synchronized (manager) {
+                result = manager.setEventPoints(currentUser.getUserId(), eventId, points);
+            }
+            System.out.println(result == null ? "[!] Event not found." : result + ".");
+        } catch (UnauthorizedAccessException e) {
+            System.out.println("[UnauthorizedAccessException] " + e.getMessage());
+        } catch (EventClosedException e) {
+            System.out.println("[EventClosedException] " + e.getMessage());
+        }
+    }
+
+    // Subak: the organizer marks an event complete; every participant
+    // receives the event's reward points once.
+    private void completeEvent() {
+        showEvents();
+        String eventId = readText("Event ID to mark complete: ").toUpperCase();
+        try {
+            String result;
+            synchronized (manager) {
+                result = manager.completeEvent(currentUser.getUserId(), eventId);
+            }
+            if (result == null) {
+                System.out.println("[!] Event not found.");
+            } else {
+                String[] f = result.split("\\|");      // paid|points
+                System.out.println("Event completed. " + f[0] + " volunteer(s) earned "
+                        + f[1] + " points each.");
+            }
+        } catch (UnauthorizedAccessException e) {
+            System.out.println("[UnauthorizedAccessException] " + e.getMessage());
+        } catch (EventClosedException e) {
+            System.out.println("[EventClosedException] " + e.getMessage());
         }
     }
 

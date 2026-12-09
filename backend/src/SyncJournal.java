@@ -88,16 +88,16 @@ public class SyncJournal {
 
     /** Number of pending entries (re-reads the file every call). */
     public synchronized int size() {
-        return readAll().count;
+        return readAll().length;
     }
 
     /** Oldest pending entry, or null when the journal is empty. */
     public synchronized JournalEntry peek() {
-        Lines lines = readAll();
-        if (lines.count == 0) {
+        String[] lines = readAll();
+        if (lines.length == 0) {
             return null;
         }
-        return parse(lines.items[0]);
+        return parse(lines[0]);
     }
 
     /**
@@ -106,50 +106,28 @@ public class SyncJournal {
      * removed.
      */
     public synchronized boolean removeFirst() {
-        Lines lines = readAll();
-        if (lines.count == 0) {
+        String[] lines = readAll();
+        if (lines.length == 0) {
             return false;
         }
-        // rewrite without the first line: plain-array copy
-        PrintWriter writer = null;
-        try {
-            writer = new PrintWriter(new FileWriter(file, false));
-            for (int i = 1; i < lines.count; i++) {
-                writer.println(lines.items[i]);
-            }
-            return true;
-        } catch (Exception e) {
-            System.err.println("Warning: could not rewrite sync journal - "
-                    + e.getMessage());
-            return false;
-        } finally {
-            if (writer != null) {
-                writer.close();
-            }
-        }
+        rewrite(lines, 1);
+        return true;
     }
 
     /** Drops every pending entry (used by tests and full-reset flows). */
     public synchronized void clearAll() {
-        PrintWriter writer = null;
-        try {
-            writer = new PrintWriter(new FileWriter(file, false));
-        } catch (Exception e) {
-            System.err.println("Warning: could not clear sync journal - "
-                    + e.getMessage());
-        } finally {
-            if (writer != null) {
-                writer.close();
-            }
-        }
+        rewrite(new String[0], 0);
     }
 
     // ---------------- internals ----------------
 
-    private Lines readAll() {
-        Lines lines = new Lines();
+    // Every non-blank line, oldest first. Plain array grown by copying
+    // (no java.util collections in backend/, per the WIX1002 rules).
+    private String[] readAll() {
+        String[] lines = new String[16];
+        int count = 0;
         if (!file.exists()) {
-            return lines;
+            return new String[0];
         }
         BufferedReader reader = null;
         try {
@@ -158,7 +136,14 @@ public class SyncJournal {
             while (line != null) {
                 line = line.trim();
                 if (!line.isEmpty()) {
-                    lines.add(line);
+                    if (count == lines.length) {
+                        String[] bigger = new String[lines.length * 2];
+                        for (int k = 0; k < count; k++) {
+                            bigger[k] = lines[k];
+                        }
+                        lines = bigger;
+                    }
+                    lines[count++] = line;
                 }
                 line = reader.readLine();
             }
@@ -170,7 +155,29 @@ public class SyncJournal {
                 try { reader.close(); } catch (Exception ignored) { }
             }
         }
-        return lines;
+        String[] exact = new String[count];
+        for (int k = 0; k < count; k++) {
+            exact[k] = lines[k];
+        }
+        return exact;
+    }
+
+    // Rewrites the file with lines[from..] (from = 1 drops the oldest).
+    private void rewrite(String[] lines, int from) {
+        PrintWriter writer = null;
+        try {
+            writer = new PrintWriter(new FileWriter(file, false));
+            for (int i = from; i < lines.length; i++) {
+                writer.println(lines[i]);
+            }
+        } catch (Exception e) {
+            System.err.println("Warning: could not rewrite sync journal - "
+                    + e.getMessage());
+        } finally {
+            if (writer != null) {
+                writer.close();
+            }
+        }
     }
 
     static JournalEntry parse(String line) {

@@ -1,4 +1,5 @@
-// TEMP SMOKE TEST (Member 2/3) - delete before final submission.
+// SMOKE TEST (Members 2/3) - the backend's automated regression check.
+// Run: java -cp backend/out SmokeTest   (from the project root)
 // Exercises the full pipeline: register users, create/join events,
 // log trash, report + verify dirty spots, restart persistence check,
 // and the public-auth hardening: passwords, session tokens, the
@@ -9,11 +10,15 @@ public class SmokeTest {
     static int fail = 0;
 
     public static void main(String[] args) throws Exception {
+        // The config tests below rewrite config.txt: keep the real one
+        // (with its ILMU API key) and put it back however the run ends.
+        protectConfig();
         // fresh run: wipe any data from a previous test execution
         deleteFile("data/users.txt");
         deleteFile("data/spots.txt");
         deleteFile("data/events.txt");
         deleteFile("data/logs.txt");
+        deleteFile("data/favorites.txt");
         deleteFile("data/cleanup_report.txt");
 
         System.out.println("=== RUN 1: fresh state ===");
@@ -75,7 +80,8 @@ public class SmokeTest {
         catch (exceptions.InvalidTrashInputException e) { threw = true; }
         check("logTrash 501kg throws InvalidTrashInput", threw);
         String trashResult = m.logTrash("U003", "E001", "Plastic", 4.5);
-        check("logTrash 4.5kg -> 45 pts result", "45|Level 1|Bali Scout".equals(trashResult));
+        check("logTrash 4.5kg -> 45 pts result (streak day 1, x1)",
+                "45|Level 1|Bali Scout|1|1".equals(trashResult));
         check("local points after log = 45", local.getPoints() == 45);
 
         // 5. dirty spot report + verify
@@ -346,6 +352,154 @@ public class SmokeTest {
         check("restart logs everyone out (token dead)",
                 m5.resolveSession(lateToken) == null);
 
+        // ================= profile picture (avatar) =================
+        System.out.println("=== avatar: set, ownership, persistence ===");
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0};
+        String ownPhoto = m5.storeSpotPhoto(png, legacy.getUserId());
+        String otherPhoto = m5.storeSpotPhoto(png, "U999");
+        check("avatar defaults to blank", "".equals(legacy.getAvatarPhoto()));
+        check("setUserAvatar own upload -> true",
+                ownPhoto != null && m5.setUserAvatar(legacy.getUserId(), ownPhoto));
+        check("setUserAvatar someone else's upload -> false",
+                otherPhoto != null && !m5.setUserAvatar(legacy.getUserId(), otherPhoto));
+        check("setUserAvatar missing photo -> false",
+                !m5.setUserAvatar(legacy.getUserId(), legacy.getUserId() + "_1.png"));
+        check("setUserAvatar unknown user -> false", !m5.setUserAvatar("U999", ownPhoto));
+        BaliEcoManager m6 = new BaliEcoManager(new FileManager());
+        User reloaded = m6.findUserById(legacy.getUserId());
+        check("avatar survives a restart",
+                reloaded != null && ownPhoto.equals(reloaded.getAvatarPhoto()));
+        check("leaderboard line ends with the avatar",
+                m6.getLeaderboard().indexOf("|" + ownPhoto) >= 0);
+        check("setUserAvatar blank clears it",
+                m6.setUserAvatar(legacy.getUserId(), "")
+                && "".equals(m6.findUserById(legacy.getUserId()).getAvatarPhoto()));
+        deleteFile("data/photos/" + ownPhoto);
+        deleteFile("data/photos/" + otherPhoto);
+
+        // ================= daily streak, posters, favorites =================
+        runStreakPosterFavorites();
+
+        // ================= RUN 5: Subak - event rewards and tiers =================
+        System.out.println("=== RUN 5: event rewards, completion, tiers ===");
+        deleteFile("data/users.txt");
+        deleteFile("data/events.txt");
+        BaliEcoManager r = new BaliEcoManager(new FileManager());
+        User org1 = r.registerUser("Org One", "ORGANIZER", "orgone123");
+        User org2 = r.registerUser("Org Two", "ORGANIZER", "orgtwo123");
+        User vol1 = r.registerUser("Vol Local", "LOCAL", "vollocal1");
+        User vol2 = r.registerUser("Vol Tourist", "TOURIST", "voltour12");
+
+        check("createEvent points 201 -> null (range 0-200)",
+                r.createEvent(org1.getUserId(), "T", "CLEANUP", "2026-12-20", 5, 0, 0, 201) == null);
+        check("createEvent points -1 -> null",
+                r.createEvent(org1.getUserId(), "T", "CLEANUP", "2026-12-20", 5, 0, 0, -1) == null);
+        CleanupEvent ev = r.createEvent(org1.getUserId(), "Sanur Sweep", "CLEANUP",
+                "2026-12-20", 5, -8.705, 115.262, 40);
+        check("createEvent with 40 points records points + organizer",
+                ev != null && ev.getRewardPoints() == 40
+                && org1.getUserId().equals(ev.getOrganizerId()) && !ev.isCompleted());
+
+        threw = false;
+        try { r.setEventPoints(org2.getUserId(), ev.getEventId(), 50); }
+        catch (exceptions.UnauthorizedAccessException e) { threw = true; }
+        check("another organizer cannot change the points", threw);
+        threw = false;
+        try { r.setEventPoints(vol1.getUserId(), ev.getEventId(), 50); }
+        catch (exceptions.UnauthorizedAccessException e) { threw = true; }
+        check("a volunteer cannot change the points", threw);
+        check("setEventPoints 999 -> null (out of range)",
+                r.setEventPoints(org1.getUserId(), ev.getEventId(), 999) == null);
+        check("owner sets points to 60",
+                r.setEventPoints(org1.getUserId(), ev.getEventId(), 60) != null
+                && ev.getRewardPoints() == 60);
+
+        r.joinEvent(vol1.getUserId(), ev.getEventId());
+        r.joinEvent(vol2.getUserId(), ev.getEventId());
+        int vol1Before = vol1.getPoints();          // LOCAL: no join bonus
+        int vol2Before = vol2.getPoints();          // TOURIST: +20 join bonus kept
+        check("tourist join bonus still +20", vol2Before == 20);
+
+        threw = false;
+        try { r.completeEvent(vol1.getUserId(), ev.getEventId()); }
+        catch (exceptions.UnauthorizedAccessException e) { threw = true; }
+        check("a volunteer cannot complete the event", threw);
+        String done = r.completeEvent(org1.getUserId(), ev.getEventId());
+        check("completeEvent pays 2 volunteers 60 each -> \"2|60\"", "2|60".equals(done));
+        check("participants received the reward",
+                vol1.getPoints() == vol1Before + 60 && vol2.getPoints() == vol2Before + 60);
+
+        threw = false;
+        try { r.completeEvent(org1.getUserId(), ev.getEventId()); }
+        catch (exceptions.EventClosedException e) { threw = true; }
+        check("completing twice throws EventClosed (paid once)", threw);
+        check("points unchanged after the refused second completion",
+                vol1.getPoints() == vol1Before + 60);
+        threw = false;
+        try { r.setEventPoints(org1.getUserId(), ev.getEventId(), 10); }
+        catch (exceptions.EventClosedException e) { threw = true; }
+        check("points cannot change after completion", threw);
+        User late = r.registerUser("Late Comer", "LOCAL", "latecomer1");
+        threw = false;
+        try { r.joinEvent(late.getUserId(), ev.getEventId()); }
+        catch (exceptions.EventClosedException e) { threw = true; }
+        check("joining a completed event throws EventClosed", threw);
+
+        // persistence of the 3 new fields + tolerant reading of old lines
+        BaliEcoManager r2 = new BaliEcoManager(new FileManager());
+        CleanupEvent back = null;
+        for (int i = 0; i < r2.getEventCount(); i++) {
+            if (ev.getEventId().equals(r2.getEventAt(i).getEventId())) {
+                back = r2.getEventAt(i);
+            }
+        }
+        check("reload keeps points, organizer and COMPLETED",
+                back != null && back.getRewardPoints() == 60
+                && org1.getUserId().equals(back.getOrganizerId()) && back.isCompleted());
+        check("events.txt line has 13 fields (poster last, NONE)",
+                back != null && back.toFileString().split("\\|", -1).length == 13
+                && back.toFileString().endsWith("|NONE"));
+        writeFile("data/events.txt",
+                "E050|Old Event|CLEANUP|2026-12-01|10|0|NONE|-8.7|115.2\n");
+        BaliEcoManager r3 = new BaliEcoManager(new FileManager());
+        CleanupEvent old = r3.getEventCount() == 1 ? r3.getEventAt(0) : null;
+        check("old 9-field line loads as 0 pts, unknown organizer, OPEN",
+                old != null && old.getRewardPoints() == 0
+                && "".equals(old.getOrganizerId()) && !old.isCompleted());
+        User anyOrg = r3.findUserById(org2.getUserId());
+        check("any organizer may manage an event with unknown organizer",
+                anyOrg != null && r3.setEventPoints(anyOrg.getUserId(), "E050", 15) != null);
+
+        // tiers: level = points/100 + 1; boundaries Lv2->3, 4->5, 7->8, 10->11
+        check("tier Lv1 = 1 Canang", User.tierForLevel(1) == 1
+                && "Canang".equals(User.TIER_NAMES[0]));
+        check("tier boundary Lv2 -> 1, Lv3 -> 2", User.tierForLevel(2) == 1 && User.tierForLevel(3) == 2);
+        check("tier boundary Lv4 -> 2, Lv5 -> 3", User.tierForLevel(4) == 2 && User.tierForLevel(5) == 3);
+        check("tier boundary Lv7 -> 3, Lv8 -> 4", User.tierForLevel(7) == 3 && User.tierForLevel(8) == 4);
+        check("tier boundary Lv10 -> 4, Lv11 -> 5 Naga Basuki",
+                User.tierForLevel(10) == 4 && User.tierForLevel(11) == 5
+                && User.tierForLevel(40) == 5);
+        User climber = r3.registerUser("Climber", "LOCAL", "climber12");
+        climber.addPoints(1000);   // level 11
+        check("user with 1000 pts is tier 5 Naga Basuki",
+                climber.getTierNumber() == 5 && "Naga Basuki".equals(climber.getTierName()));
+        check("leaderboard rows carry the tier name (field 7, before the avatar)",
+                "Naga Basuki".equals(r3.getLeaderboard().split("\n")[0].split("\\|", -1)[6]));
+        check("tier list has 5 lines with rewards",
+                r3.getTiersText().split("\n").length == 5
+                && r3.getTiersText().indexOf("Digital volunteer certificate") >= 0);
+
+        // UnverifiedEvidenceException is a real class now
+        r3.recordPhotoVerdict("U001_1.jpg", "clean|an empty path");
+        threw = false;
+        try { r3.checkEvidence("U001_1.jpg"); }
+        catch (exceptions.UnverifiedEvidenceException e) { threw = true; }
+        check("clean verdict throws UnverifiedEvidenceException", threw);
+        boolean passed = true;
+        try { r3.checkEvidence("never-checked.jpg"); }
+        catch (exceptions.UnverifiedEvidenceException e) { passed = false; }
+        check("unchecked photo (AI offline) is accepted", passed);
+
         // clean up test data so the real demo starts fresh
         deleteFile("data/users.txt");
         deleteFile("data/spots.txt");
@@ -365,12 +519,18 @@ public class SmokeTest {
         writeFile("config.txt", "SUPABASE_URL=https://abcd1234.supabase.co\n");
         SupabaseConfig cfgHalf = SupabaseConfig.load();
         check("url only (no key) -> disabled, no throw", !cfgHalf.enabled());
-        // empty config.txt blocks the config.example.txt fallback: the
-        // committed defaults only apply when config.txt has no such keys
-        // at all, so deleting the section there is how sync turns off.
-        writeFile("config.txt", "# sync deliberately off\n");
+        // an empty SUPABASE_URL= line is the way to switch sync off: it
+        // blocks the config.example.txt fallback.
+        writeFile("config.txt", "API_KEY=sk-test\nSUPABASE_URL=\n");
         SupabaseConfig cfgOff = SupabaseConfig.load();
-        check("empty config.txt -> disabled (fallback blocked)", !cfgOff.enabled());
+        check("SUPABASE_URL= (empty) -> disabled (fallback blocked)", !cfgOff.enabled());
+        // a config.txt holding only the ILMU key must NOT switch sync off:
+        // the committed team project in config.example.txt still applies.
+        restoreExampleConfig();
+        writeFile("config.txt", "API_KEY=sk-test\n");
+        SupabaseConfig cfgAiOnly = SupabaseConfig.load();
+        check("config.txt with only API_KEY -> falls back to the team project",
+                cfgAiOnly.enabled() && cfgAiOnly.url().endsWith(".supabase.co"));
         // fresh-clone scenario: no config.txt at all -> the committed
         // public defaults in config.example.txt keep sync enabled.
         deleteFile("config.txt");
@@ -442,6 +602,117 @@ public class SmokeTest {
         }
     }
 
+    // Streak: each day with a trash log lights a fire; points earned that
+    // day are multiplied by the streak (max x5); a missed day resets it.
+    // Posters: organizer-only, own uploads only, saved as field 13.
+    // Favorites: per user, saved in data/favorites.txt.
+    static void runStreakPosterFavorites() throws Exception {
+        System.out.println("=== Streak multiplier, event posters, favorites ===");
+        deleteFile("data/users.txt");
+        deleteFile("data/events.txt");
+        deleteFile("data/logs.txt");
+        deleteFile("data/favorites.txt");
+        BaliEcoManager s1 = new BaliEcoManager(new FileManager());
+        User walker = s1.registerUser("Streak Walker", "LOCAL", "walker12");
+        String wid = walker.getUserId();
+        s1.setTodayForTest("2026-12-01");
+        check("new user: streak 0, x1, not lit", "0|1|NO".equals(s1.getStreakText(walker)));
+        check("day 1 log: 10 pts x1, streak 1",
+                "10|Level 1|Bali Scout|1|1".equals(s1.logTrash(wid, "NONE", "Plastic", 1.0)));
+        check("second log the same day: still x1, streak 1",
+                s1.logTrash(wid, "NONE", "Glass", 1.0).startsWith("10|")
+                && walker.getStreakDays() == 1);
+        check("day 1 after logging: lit", "1|1|YES".equals(s1.getStreakText(walker)));
+        s1.setTodayForTest("2026-12-02");
+        check("next morning: streak alive, x1 until a log", "1|1|NO".equals(s1.getStreakText(walker)));
+        String day2 = s1.logTrash(wid, "NONE", "Plastic", 1.0);
+        check("day 2 log: 10 x2 = 20 pts", day2.startsWith("20|") && day2.endsWith("|2|2"));
+        String[] days = {"2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"};
+        String last = "";
+        for (int i = 0; i < days.length; i++) {
+            s1.setTodayForTest(days[i]);
+            last = s1.logTrash(wid, "NONE", "Plastic", 1.0);
+        }
+        check("day 6: multiplier capped at x5 (50 pts), streak 6",
+                last.startsWith("50|") && last.endsWith("|6|5"));
+        s1.setTodayForTest("2026-12-08");
+        check("missed a day: streak shows 0", "0|1|NO".equals(s1.getStreakText(walker)));
+        check("log after a gap restarts at day 1 (x1)",
+                s1.logTrash(wid, "NONE", "Plastic", 1.0).endsWith("|1|1"));
+
+        // the multiplier also applies to other points earned that day
+        User host = s1.registerUser("Poster Host", "ORGANIZER", "host1234");
+        User tourist = s1.registerUser("Streak Tourist", "TOURIST", "tour1234");
+        s1.setTodayForTest("2026-12-07");
+        s1.logTrash(tourist.getUserId(), "NONE", "Plastic", 1.0);
+        s1.setTodayForTest("2026-12-08");
+        s1.logTrash(tourist.getUserId(), "NONE", "Plastic", 1.0);   // streak 2 -> x2
+        CleanupEvent joinMe = s1.createEvent(host.getUserId(), "Streak Join", "CLEANUP",
+                "2026-12-20", 10, 0.0, 0.0, 10);
+        int before = tourist.getPoints();
+        s1.joinEvent(tourist.getUserId(), joinMe.getEventId());
+        check("JOIN_EVENT +20 is doubled on a x2 streak day (+40)",
+                tourist.getPoints() - before == 40);
+
+        BaliEcoManager s2 = new BaliEcoManager(new FileManager());
+        s2.setTodayForTest("2026-12-08");
+        User back = s2.findUserById(wid);
+        check("streak survives a restart",
+                back != null && back.getStreakDays() == 1
+                && "2026-12-08".equals(back.getLastStreakDate()));
+        check("users.txt line has 10 fields",
+                back != null && back.toFileString().split("\\|", -1).length == 10);
+        User bad = s2.findUserById(wid);
+        bad.setStreak(4, "08/12/2026");
+        check("setStreak refuses a bad date (streak 0)",
+                bad.getStreakDays() == 0 && "".equals(bad.getLastStreakDate()));
+
+        // posters
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0};
+        String poster = s2.storeSpotPhoto(png, host.getUserId());
+        String foreign = s2.storeSpotPhoto(png, wid);
+        CleanupEvent pe = s2.createEvent(host.getUserId(), "Poster Run", "CLEANUP",
+                "2026-12-21", 10, 0.0, 0.0, 10, poster);
+        check("createEvent with own poster stores it",
+                pe != null && poster.equals(pe.getPosterPhoto())
+                && pe.toFileString().endsWith("|" + poster));
+        check("createEvent with someone else's photo -> null",
+                s2.createEvent(host.getUserId(), "Bad Poster", "CLEANUP",
+                        "2026-12-21", 10, 0.0, 0.0, 10, foreign) == null);
+        boolean refused = false;
+        try { s2.setEventPoster(wid, pe.getEventId(), foreign); }
+        catch (exceptions.UnauthorizedAccessException e) { refused = true; }
+        check("setEventPoster by a non-organizer throws Unauthorized", refused);
+        BaliEcoManager s3 = new BaliEcoManager(new FileManager());
+        CleanupEvent peBack = null;
+        for (int i = 0; i < s3.getEventCount(); i++) {
+            if (s3.getEventAt(i).getEventId().equals(pe.getEventId())) { peBack = s3.getEventAt(i); }
+        }
+        check("poster survives a restart", peBack != null && poster.equals(peBack.getPosterPhoto()));
+        check("setEventPoster blank removes it",
+                s3.setEventPoster(host.getUserId(), pe.getEventId(), "") == null
+                && peBack.toFileString().endsWith("|NONE"));
+        check("setEventPoster unknown event -> message",
+                "Event not found".equals(s3.setEventPoster(host.getUserId(), "E999", poster)));
+
+        // favorites
+        String eid = pe.getEventId();
+        check("no favorites -> NONE", "NONE".equals(s3.getFavoritesCsv(wid)));
+        check("favorite an event -> ADDED", "ADDED".equals(s3.setFavorite(wid, eid, true)));
+        s3.setFavorite(wid, eid, true);
+        check("favoriting twice keeps one entry", eid.equals(s3.getFavoritesCsv(wid)));
+        check("favorite an unknown event -> null", s3.setFavorite(wid, "E999", true) == null);
+        BaliEcoManager s4 = new BaliEcoManager(new FileManager());
+        check("favorites survive a restart", eid.equals(s4.getFavoritesCsv(wid)));
+        check("other users see none", "NONE".equals(s4.getFavoritesCsv(host.getUserId())));
+        check("unfavorite -> REMOVED, list empty",
+                "REMOVED".equals(s4.setFavorite(wid, eid, false))
+                && "NONE".equals(s4.getFavoritesCsv(wid)));
+        deleteFile("data/photos/" + poster);
+        deleteFile("data/photos/" + foreign);
+        deleteFile("data/favorites.txt");
+    }
+
     static void check(String label, boolean ok) {
         if (ok) {
             pass++;
@@ -463,6 +734,46 @@ public class SmokeTest {
     // Supabase defaults), so the smoke test must never leave a modified
     // copy behind. If it somehow does not match git's version, this is a
     // no-op restore of the shipped content.
+    // ---- keeping the developer's real config.txt safe ----
+    private static byte[] savedConfig = null;
+    private static boolean configProtected = false;
+
+    // Copies config.txt aside once and restores it when the JVM exits
+    // (normal end, failure or System.exit), so a test run never deletes
+    // the real file with its API key.
+    static synchronized void protectConfig() {
+        if (configProtected) {
+            return;
+        }
+        configProtected = true;
+        java.io.File f = new java.io.File("config.txt");
+        if (f.exists()) {
+            try {
+                savedConfig = java.nio.file.Files.readAllBytes(f.toPath());
+            } catch (Exception e) {
+                throw new IllegalStateException(
+                        "config.txt exists but cannot be read; not running tests that rewrite it");
+            }
+        }
+        Runtime.getRuntime().addShutdownHook(new Thread(new Runnable() {
+            public void run() {
+                restoreConfig();
+            }
+        }));
+    }
+
+    static void restoreConfig() {
+        try {
+            if (savedConfig != null) {
+                java.nio.file.Files.write(new java.io.File("config.txt").toPath(), savedConfig);
+            } else {
+                deleteFile("config.txt");
+            }
+        } catch (Exception e) {
+            System.err.println("Warning: could not restore config.txt - " + e.getMessage());
+        }
+    }
+
     static void restoreExampleConfig() {
         java.io.File f = new java.io.File("config.example.txt");
         if (!f.exists()) {

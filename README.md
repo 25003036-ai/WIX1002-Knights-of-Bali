@@ -7,6 +7,8 @@ One app, two faces, one shared island:
 - **Java backend** — all models, business rules and file persistence (plain arrays + `data/*.txt`, WIX1002 style), plus an HTTP API and a cloud sync layer
 - **Frontends** — a responsive web app (served by the backend itself) and a C# WinForms phone-style client; both are thin clients with zero business logic
 
+Our app is **Subak**, named after Bali's cooperative rice-terrace water system: people working together to keep the island clean. Photograph a dirty spot and it appears on the island map, join a clean-up event, earn the points the organizer set, and rise through five Balinese tiers (Canang, Penjor, Subak, Barong, Naga Basuki).
+
 ## How to run
 
 **Easiest (Windows):** double-click `Run Knights of Bali.bat`.
@@ -25,15 +27,9 @@ javac -d backend/out backend/src/*.java backend/src/exceptions/*.java
 java -cp backend/out Main
 ```
 
-The web app is then at **http://localhost:8080/** — open it in any browser (phones on the same Wi-Fi too, see `SERVER_HOST` below).
+**3. Open the app**
 
-**3. Build and launch the C# desktop GUI (optional)**
-
-```
-dotnet run --project frontend/KnightsOfBaliUI
-```
-
-If .NET 8 was installed for your user only (into `%USERPROFILE%\.dotnet` rather than `C:\Program Files\dotnet`), always start the GUI with `dotnet run` as shown. Running `KnightsOfBaliUI.exe` directly then reports "You must install .NET to run this application", because the app host only searches the shared install folder; setting `DOTNET_ROOT=%USERPROFILE%\.dotnet` also works.
+Open `http://localhost:8080/` in a browser. The backend serves the Subak web app (phone, tablet and desktop layouts) from `frontend/web/`; it is the only frontend. On Windows, `Run Knights of Bali.bat` does steps 1-3 for you; on macOS, `Run Subak.command`.
 
 ## Cloud sync (Supabase) — works out of the box
 
@@ -62,6 +58,22 @@ API_CONTRACT.md     every endpoint and response format
 AGENTS.md           team conventions and member file ownership
 ```
 
+**5. Shared data between users (Supabase, on by default)**
+
+Every computer running the app syncs with the team's Supabase project (public URL + key in `config.example.txt`), so all users share one map, event list and leaderboard; changes from other machines appear within about 5 seconds. It keeps working offline and catches up when the network returns. Profile pictures, event points/status, streaks and event posters need the extra columns from `docs/supabase/migration-subak.sql` (run once in the Supabase SQL Editor). To turn sync off, put `SUPABASE_URL=` in `config.txt`. Details: `docs/supabase/setup.md`.
+
+**6. Install on a phone and use offline (optional, for demos)**
+
+Subak is an installable web app (`manifest.webmanifest` + service worker `sw.js`). After one visit it keeps the app and the last data it showed, so it still opens offline. Phones only install it over HTTPS, so expose the local server through a free Cloudflare quick tunnel:
+
+```
+brew install cloudflared
+cloudflared tunnel --url http://localhost:8080
+```
+
+Open the printed `https://…trycloudflare.com` address on the phone, then choose **Install the app** in the avatar menu (Android) or **Share → Add to Home Screen** (iPhone). The address is public while the tunnel runs: stop it with Ctrl+C after the demo.
+
 Notes:
 - `data/*.txt` is created automatically on first save and is gitignored, so the repository always starts from a clean state.
-- The AI settings and Supabase defaults live in `config.example.txt` — copy it to `config.txt` to override anything.
+- Web app details: `frontend/web/README.md`. The interface is available in English, Bahasa Melayu, 中文 and தமிழ் (picker next to the avatar, top left).
+- A fresh clone has no accounts (`data/` is gitignored): register in the app first, or set up the demo accounts as described in `README.txt`.

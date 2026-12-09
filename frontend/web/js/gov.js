@@ -179,7 +179,7 @@ KOB.govView = (function () {
       : { lat: 0, lng: 0, valid: false };
 
     el.binWhere.textContent = binAt.valid
-      ? "Pin at " + binAt.lat.toFixed(5) + ", " + binAt.lng.toFixed(5)
+      ? KOB.t("Pin at {where}", { where: binAt.lat.toFixed(5) + ", " + binAt.lng.toFixed(5) })
       : "No pin — the bin is placed by area name.";
     el.binArea.value = suggestedArea || "";
     el.binDesc.value = "";
@@ -197,7 +197,7 @@ KOB.govView = (function () {
   function openClean(spotId, area) {
     cleanSpotId = spotId;
     cleanArea = area;
-    el.cleanTitle.textContent = "Mark " + (area || spotId) + " cleaned";
+    el.cleanTitle.textContent = KOB.t("Mark {place} cleaned", { place: area || spotId });
     el.cleanFile.value = "";
     clearPreview();
     cleanBytes = null;

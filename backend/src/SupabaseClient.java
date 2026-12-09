@@ -79,16 +79,24 @@ public class SupabaseClient {
         }
         String body = send("GET", path, null, null, null, null);
         Object parsed = Json.parse(body);
-        if (!(parsed instanceof Json.JsonArr)) {
+        if (!(parsed instanceof Json.JsonArray)) {
             return new String[0][];
         }
-        Json.JsonArr rows = (Json.JsonArr) parsed;
+        Json.JsonArray rows = (Json.JsonArray) parsed;
         // PostgREST answers an array of row OBJECTS keyed by column name;
         // cells come back in the requested columnsCsv order.
         String[] columns = columnsCsv.split(",");
-        String[][] out = new String[rows.count][];
-        for (int r = 0; r < rows.count; r++) {
-            Json.JsonObj row = (Json.JsonObj) rows.values[r];
+        String[][] out = new String[rows.size()][];
+        for (int r = 0; r < rows.size(); r++) {
+            Object rowValue = rows.get(r);
+            if (!(rowValue instanceof Json.JsonObject)) {
+                out[r] = new String[columns.length];
+                for (int c = 0; c < columns.length; c++) {
+                    out[r][c] = "";
+                }
+                continue;
+            }
+            Json.JsonObject row = (Json.JsonObject) rowValue;
             out[r] = new String[columns.length];
             for (int c = 0; c < columns.length; c++) {
                 Object cell = row.get(columns[c].trim());
@@ -106,6 +114,36 @@ public class SupabaseClient {
             }
         }
         return out;
+    }
+
+    // True when the cloud table has this column. Used once per run to see
+    // whether the Subak migration (docs/supabase/migration-subak.sql) has
+    // been applied: PostgREST answers HTTP 400 for an unknown column, so
+    // false means "not there yet". Network trouble still throws, so the
+    // caller can retry later instead of deciding on a failed request.
+    public boolean hasColumn(String table, String column)
+            throws SupabaseUnavailableException {
+        HttpRequest request = baseRequest("GET", "/rest/v1/" + table
+                + "?select=" + urlEncode(column) + "&limit=1").GET().build();
+        try {
+            HttpResponse<String> response =
+                    http.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 400) {
+                return false;
+            }
+            if (response.statusCode() >= 400) {
+                throw new SupabaseUnavailableException(
+                        "Column probe failed: HTTP " + response.statusCode());
+            }
+            return true;
+        } catch (SupabaseUnavailableException e) {
+            throw e;
+        } catch (IOException e) {
+            throw new SupabaseUnavailableException("Supabase unreachable", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new SupabaseUnavailableException("Supabase call interrupted", e);
+        }
     }
 
     // Uploads photo bytes into the public "photos" bucket, overwriting.
@@ -253,34 +291,33 @@ public class SupabaseClient {
 
     // ==================== minimal JSON parser ====================
     // Recursive descent over exactly the grammar Supabase returns.
-    // Values map to: String, Double, Boolean, NULL, JsonObj or JsonArr.
-    // WIX1002 constraint: NO Collections Framework — objects are parallel
-    // key/value arrays, arrays are plain Object[] + count.
+    // Values map to: String, Double, Boolean, NULL, JsonObject or
+    // JsonArray - the last two are plain arrays plus a count, because
+    // java.util collections are not allowed in backend/.
     static final class Json {
         static final Object NULL = new Object() {
             @Override public String toString() { return "null"; }
         };
 
-        // A JSON object: parallel arrays of keys and values (insertion
-        // order kept, like the file-format columns).
-        static final class JsonObj {
-            String[] keys = new String[8];
-            Object[] values = new Object[8];
-            int count = 0;
+        // A JSON object: parallel key/value arrays, grown by copying.
+        static final class JsonObject {
+            private String[] keys = new String[16];
+            private Object[] values = new Object[16];
+            private int count = 0;
 
             void put(String key, Object value) {
-                for (int i = 0; i < count; i++) {
-                    if (keys[i].equals(key)) {     // last value wins (JSON rule)
-                        values[i] = value;
+                for (int k = 0; k < count; k++) {
+                    if (keys[k].equals(key)) {
+                        values[k] = value;
                         return;
                     }
                 }
                 if (count == keys.length) {
                     String[] biggerKeys = new String[keys.length * 2];
                     Object[] biggerValues = new Object[values.length * 2];
-                    for (int i = 0; i < count; i++) {
-                        biggerKeys[i] = keys[i];
-                        biggerValues[i] = values[i];
+                    for (int k = 0; k < count; k++) {
+                        biggerKeys[k] = keys[k];
+                        biggerValues[k] = values[k];
                     }
                     keys = biggerKeys;
                     values = biggerValues;
@@ -290,32 +327,38 @@ public class SupabaseClient {
                 count++;
             }
 
+            // The value for a key, or null when the key is absent.
             Object get(String key) {
-                for (int i = 0; i < count; i++) {
-                    if (keys[i].equals(key)) {
-                        return values[i];
+                for (int k = 0; k < count; k++) {
+                    if (keys[k].equals(key)) {
+                        return values[k];
                     }
                 }
                 return null;
             }
+
+            int size() { return count; }
         }
 
-        // A JSON array: plain value array + count.
-        static final class JsonArr {
-            Object[] values = new Object[8];
-            int count = 0;
+        // A JSON array: an Object[] grown by copying.
+        static final class JsonArray {
+            private Object[] items = new Object[16];
+            private int count = 0;
 
             void add(Object value) {
-                if (count == values.length) {
-                    Object[] bigger = new Object[values.length * 2];
-                    for (int i = 0; i < count; i++) {
-                        bigger[i] = values[i];
+                if (count == items.length) {
+                    Object[] bigger = new Object[items.length * 2];
+                    for (int k = 0; k < count; k++) {
+                        bigger[k] = items[k];
                     }
-                    values = bigger;
+                    items = bigger;
                 }
-                values[count] = value;
-                count++;
+                items[count++] = value;
             }
+
+            Object get(int index) { return items[index]; }
+
+            int size() { return count; }
         }
 
         static Object parse(String text) {
@@ -367,9 +410,9 @@ public class SupabaseClient {
                 }
             }
 
-            JsonObj parseObject() {
+            JsonObject parseObject() {
                 i++;                                  // '{'
-                JsonObj obj = new JsonObj();
+                JsonObject map = new JsonObject();
                 skipWhitespace();
                 if (peek() == '}') { i++; return obj; }
                 while (true) {
@@ -389,9 +432,9 @@ public class SupabaseClient {
                 }
             }
 
-            JsonArr parseArray() {
+            JsonArray parseArray() {
                 i++;                                  // '['
-                JsonArr arr = new JsonArr();
+                JsonArray list = new JsonArray();
                 skipWhitespace();
                 if (peek() == ']') { i++; return arr; }
                 while (true) {

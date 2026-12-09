@@ -1,8 +1,8 @@
 // ==================== api.js ====================
-// Phase 3: the ONLY place in the web client that talks to the Java backend,
-// the twin of the C# ApiClient.cs. One method per endpoint in API_CONTRACT.md.
+// The ONLY place in the web client that talks to the Java backend.
+// One method per endpoint in API_CONTRACT.md.
 //
-// Rules followed here (same as the C# client):
+// Rules followed here:
 //   * Zero business logic — we build URLs and hand back the raw reply text.
 //     JS never computes points, levels, badges, capacity or permissions.
 //   * Every parameter value is URL-encoded with encodeURIComponent.
@@ -38,11 +38,23 @@ KOB.api = (function () {
         if (!response.ok) {
           return OFFLINE;
         }
+        noteSource(response);
         return response.text();
       })
       .catch(function () {
         return OFFLINE;
       });
+  }
+
+  // The service worker (sw.js) answers read-only calls from its saved
+  // copy when Java cannot be reached, marked X-KOB-Offline: 1. The page
+  // is told either way so it can show or hide the offline note.
+  var servedOffline = false;
+  function noteSource(response) {
+    var offline = response.headers.get("X-KOB-Offline") === "1";
+    if (offline === servedOffline) { return; }
+    servedOffline = offline;
+    window.dispatchEvent(new Event(offline ? "kob:offline" : "kob:online"));
   }
 
   function getWithTimeout(queryString) {
@@ -138,9 +150,15 @@ KOB.api = (function () {
   // ---------- endpoints (one method each, replies raw) ----------
 
   // GET /api/login?userId=U001&password=...
-  // -> OK|ROLE|UserID|Name|Points|Level|Badge|Token
+  // -> OK|ROLE|UserID|Name|Points|Level|Badge|Token|TierNumber|TierName|AvatarPhoto
   function login(userId, password) {
     return get("login?userId=" + enc(userId) + "&password=" + enc(password));
+  }
+
+  // GET /api/me?token=...  -> the same profile line as login
+  // (…|Avatar|StreakDays|Multiplier|LitToday), for a remembered session.
+  function me(token) {
+    return watchAuth(get("me?token=" + enc(token)));
   }
 
   // GET /api/register?name=...&role=LOCAL&password=...
@@ -158,7 +176,7 @@ KOB.api = (function () {
   }
 
   // GET /api/leaderboard
-  // -> Rank|Name|Role|Points|Level|Badge (one per line) or EMPTY
+  // -> Rank|Name|Role|Points|Level|Badge|Tier|AvatarPhoto (one per line) or EMPTY
   function leaderboard() {
     return get("leaderboard");
   }
@@ -196,6 +214,21 @@ KOB.api = (function () {
   function verifyPhoto(token, photoName) {
     return watchAuth(getWithTimeout("verifyPhoto?token=" + enc(token) +
       "&name=" + enc(photoName)));
+  }
+
+  // GET /api/describePhoto?token=...&name=...&lang=ms
+  // -> OK|one or two sentences about the litter in the photo
+  //    FALLBACK|offline text (the user types the description instead)
+  function describePhoto(token, photoName, lang) {
+    return watchAuth(getWithTimeout("describePhoto?token=" + enc(token) +
+      "&name=" + enc(photoName) + "&lang=" + enc(lang || "en")));
+  }
+
+  // GET /api/setAvatar?token=...&photo=U001_1732000123.jpg  (blank clears)
+  // -> OK|Avatar updated
+  function setAvatar(token, photoName) {
+    return watchAuth(get("setAvatar?token=" + enc(token) +
+      "&photo=" + enc(photoName || "")));
   }
 
   // GET /api/cleanSpot?token=...&spotId=...&photo=...  (Gov)
@@ -241,20 +274,60 @@ KOB.api = (function () {
   }
 
   // GET /api/events
-  // -> EventID|Title|Category|Date|MaxCap|Count|P1,P2|lat|lng or EMPTY
+  // -> EventID|Title|Category|Date|MaxCap|Count|P1,P2|lat|lng|Points|OrganizerID|Status or EMPTY
   function events() {
     return get("events");
   }
 
-  // GET /api/createEvent?token=...&title=...&category=...&date=...&maxCap=20[&lat&lng]
-  // -> OK|E004|Event created   (Organizer only)
-  function createEvent(token, title, category, date, maxCap, point) {
+  // GET /api/createEvent?token=...&title=...&category=...&date=...&maxCap=20[&lat&lng][&points=40]
+  // -> OK|E004|Event created   (Organizer only; points 0-200, Java checks)
+  // poster (optional): a photo name returned by uploadPhoto.
+  function createEvent(token, title, category, date, maxCap, point, points, poster) {
     return watchAuth(get("createEvent?token=" + enc(token) +
       "&title=" + enc(title) +
       "&category=" + enc(category) +
       "&date=" + enc(date) +
       "&maxCap=" + enc(maxCap) +
-      pointParams(point)));
+      pointParams(point) +
+      (points === undefined || points === null || points === "" ? "" : "&points=" + enc(points)) +
+      (poster ? "&poster=" + enc(poster) : "")));
+  }
+
+  // GET /api/setEventPoster?token=...&eventId=E001&photo=U002_1.jpg
+  // -> OK|Poster updated  (blank photo removes it; organizer only)
+  function setEventPoster(token, eventId, photoName) {
+    return watchAuth(get("setEventPoster?token=" + enc(token) +
+      "&eventId=" + enc(eventId) + "&photo=" + enc(photoName || "")));
+  }
+
+  // GET /api/favoriteEvent?token=...&eventId=E001&on=true -> OK|ADDED / OK|REMOVED
+  function favoriteEvent(token, eventId, on) {
+    return watchAuth(get("favoriteEvent?token=" + enc(token) +
+      "&eventId=" + enc(eventId) + "&on=" + (on ? "true" : "false")));
+  }
+
+  // GET /api/favorites?token=... -> OK|E001,E003  (OK|NONE when none)
+  function favorites(token) {
+    return watchAuth(get("favorites?token=" + enc(token)));
+  }
+
+  // GET /api/setEventPoints?token=...&eventId=...&points=60
+  // -> OK|Event points set to 60   (that event's organizer only)
+  function setEventPoints(token, eventId, points) {
+    return watchAuth(get("setEventPoints?token=" + enc(token) +
+      "&eventId=" + enc(eventId) + "&points=" + enc(points)));
+  }
+
+  // GET /api/completeEvent?token=...&eventId=...
+  // -> OK|Event completed|PaidCount|Points
+  function completeEvent(token, eventId) {
+    return watchAuth(get("completeEvent?token=" + enc(token) +
+      "&eventId=" + enc(eventId)));
+  }
+
+  // GET /api/tiers -> Tier|Name|MinLevel|MaxLevel|Meaning|Reward (5 lines)
+  function tiers() {
+    return get("tiers");
   }
 
   // GET /api/joinEvent?token=...&eventId=...
@@ -273,10 +346,10 @@ KOB.api = (function () {
       "&weight=" + num(weight)));
   }
 
-  // GET /api/askAI?item=...
+  // GET /api/askAI?item=...&lang=ms
   // -> OK|advice  or  FALLBACK|offline advice
-  function askAI(item) {
-    return getWithTimeout("askAI?item=" + enc(item));
+  function askAI(item, lang) {
+    return getWithTimeout("askAI?item=" + enc(item) + "&lang=" + enc(lang || "en"));
   }
 
   // GET /api/pendingCount  -> OK|3  (the Gov alert banner)
@@ -297,10 +370,14 @@ KOB.api = (function () {
   return {
     OFFLINE: OFFLINE,
     onSessionExpired: onSessionExpired,
-    // Plain GET for endpoints with no session/endpoint wrapper (sync.js
-    // uses it for syncStatus and supabaseConfig).
-    raw: get,
     login: login,
+    me: me,
+    setEventPoster: setEventPoster,
+    favoriteEvent: favoriteEvent,
+    favorites: favorites,
+    setEventPoints: setEventPoints,
+    completeEvent: completeEvent,
+    tiers: tiers,
     register: register,
     logout: logout,
     leaderboard: leaderboard,
@@ -308,6 +385,8 @@ KOB.api = (function () {
     addBin: addBin,
     reportDirty: reportDirty,
     verifyPhoto: verifyPhoto,
+    describePhoto: describePhoto,
+    setAvatar: setAvatar,
     cleanSpot: cleanSpot,
     uploadPhoto: uploadPhoto,
     downloadPhoto: downloadPhoto,
@@ -345,7 +424,10 @@ KOB.isFallback = function (reply) {
 // The human-readable message of an ERROR|Name|Message reply.
 KOB.errorMessage = function (reply) {
   var parts = KOB.fields(reply);
-  return parts.length >= 3 ? parts.slice(2).join("|") : reply;
+  if (parts.length >= 3) { return parts.slice(2).join("|"); }
+  // The offline reply has no error name: ERROR|message.
+  if (parts.length === 2 && parts[0] === "ERROR") { return parts[1]; }
+  return reply;
 };
 
 // A multi-line list reply as records: one per line, blank lines dropped,

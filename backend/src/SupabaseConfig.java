@@ -18,19 +18,19 @@ public final class SupabaseConfig {
         this.anonKey = anonKey;
     }
 
-    // Parses config.txt once. When config.txt does not exist AT ALL (a
-    // fresh clone on another device), the committed defaults in
-    // config.example.txt apply - they carry the team's public Supabase
-    // project so sync works out of the box. A config.txt that EXISTS
-    // always wins wholesale: its keys are used as-is, so a URL-only or
-    // empty config.txt means "off" (the documented way to disable sync).
+    // Parses config.txt once. When config.txt has no SUPABASE_URL line (no
+    // file at all, or one that only holds the ILMU API_KEY), the committed
+    // defaults in config.example.txt apply - the team's public Supabase
+    // project, so sync works out of the box. A SUPABASE_URL line in
+    // config.txt always wins; "SUPABASE_URL=" (empty) turns sync off.
     public static SupabaseConfig load() {
         String url = readValue("SUPABASE_URL");
         String key = readValue("SUPABASE_ANON_KEY");
-        if (!new java.io.File("config.txt").exists()) {
-            if (url == null) {
-                url = readValueFrom("config.example.txt", "SUPABASE_URL");
-            }
+        // Per-key fallback: a config.txt that only holds the ILMU API_KEY
+        // must not switch sync off. A SUPABASE_URL= line (even empty) in
+        // config.txt still wins, and an empty one is the way to turn off.
+        if (url == null) {
+            url = readValueFrom("config.example.txt", "SUPABASE_URL");
             if (key == null) {
                 key = readValueFrom("config.example.txt", "SUPABASE_ANON_KEY");
             }

@@ -7,10 +7,12 @@
 // unknown", so the pin falls back to a named area and is labelled approximate,
 // exactly like the C# client.
 //
-// The page follows the map-app pattern (a Beam-style scooter app): a light
-// full-bleed map with floating chrome — one banner (the next cleanup, a real
-// record, never a promotion), a status pill, a column of circular map
-// controls, a FAB for reporting, and a bottom-sheet detail card.
+// Subak redesign: two layers. The page opens on the pixel island (the nine
+// regencies, each with a count of its spots); choosing a regency opens the
+// real map (Leaflet + OpenStreetMap, tinted for the night palette) with all
+// the tools. A BIN / TRASH switch picks which spots the pins show, and
+// hovering, focusing or first-tapping a pin shows a small preview card
+// with its photo before the full details sheet.
 
 "use strict";
 
@@ -55,6 +57,56 @@ KOB.mapView = (function () {
     GILIMANUK: [-8.1600, 114.4400]
   };
 
+  // Regency of each named area (for grouping pins on the pixel island).
+  var AREA_REGENCY = {
+    KUTA: "Badung", LEGIAN: "Badung", SEMINYAK: "Badung", PETITENGET: "Badung",
+    CANGGU: "Badung", KEROBOKAN: "Badung", JIMBARAN: "Badung", "NUSA DUA": "Badung",
+    "TANJUNG BENOA": "Badung", ULUWATU: "Badung", BINGIN: "Badung",
+    DENPASAR: "Denpasar", SANUR: "Denpasar",
+    UBUD: "Gianyar", GIANYAR: "Gianyar",
+    TABANAN: "Tabanan", JATILUWIH: "Tabanan", BEDUGUL: "Tabanan",
+    MUNDUK: "Buleleng", LOVINA: "Buleleng", SINGARAJA: "Buleleng",
+    AMED: "Karangasem", "PADANG BAI": "Karangasem", SIDEMEN: "Karangasem", CANDIDASA: "Karangasem",
+    "NUSA PENIDA": "Klungkung", LEMBONGAN: "Klungkung", KLUNGKUNG: "Klungkung",
+    KINTAMANI: "Bangli",
+    GILIMANUK: "Jembrana"
+  };
+
+  // The nine regencies: marker position on the 650 x 388 pixel map (the
+  // centre of each regency's highlight image) and the real-map view the
+  // marker opens.
+  var REGENCIES = [
+    { name: "Buleleng", file: "buleleng", x: 268, y: 68, centre: [-8.20, 114.98], zoom: 10 },
+    { name: "Jembrana", file: "jembrana", x: 126, y: 124, centre: [-8.33, 114.62], zoom: 10 },
+    { name: "Tabanan", file: "tabanan", x: 329, y: 183, centre: [-8.45, 115.12], zoom: 11 },
+    { name: "Badung", file: "badung", x: 381, y: 250, centre: [-8.70, 115.17], zoom: 11 },
+    { name: "Denpasar", file: "denpasar", x: 407, y: 296, centre: [-8.67, 115.22], zoom: 13 },
+    { name: "Gianyar", file: "gianyar", x: 437, y: 204, centre: [-8.52, 115.31], zoom: 11 },
+    { name: "Bangli", file: "bangli", x: 467, y: 113, centre: [-8.30, 115.36], zoom: 11 },
+    { name: "Klungkung", file: "klungkung", x: 551, y: 303, centre: [-8.66, 115.48], zoom: 11 },
+    { name: "Karangasem", file: "karangasem", x: 561, y: 152, centre: [-8.38, 115.55], zoom: 11 }
+  ];
+  var ISLAND_W = 650;
+  var ISLAND_H = 388;
+
+  var mode = "trash";            // "trash" (dirty + cleaned) or "bin"; events always show
+  var layer = "island";          // "island" or "detail"
+  var regionIndex = null;        // Uint8Array, regency number per pixel (0 = sea)
+  var hoverRegency = null;
+  var peekEntry = null;
+  var peekShowTimer = null;
+  var peekHideTimer = null;
+  var photoCache = {};           // photo name -> "ok" | "missing"
+  var finePointer = window.matchMedia("(pointer: fine)").matches;
+  // A tap also fires mouseover and focus, so a touch is remembered for a
+  // moment and those two then stay quiet; the tap itself decides.
+  var lastTouch = 0;
+  document.addEventListener("pointerdown", function (e) {
+    if (e.pointerType === "touch" || e.pointerType === "pen") { lastTouch = Date.now(); }
+  }, true);
+  function touchInput() { return Date.now() - lastTouch < 1000; }
+  var markers = {};              // entry id -> Leaflet marker
+
   var map = null;
   var pinLayer = null;
   var mine = null;
@@ -62,7 +114,6 @@ KOB.mapView = (function () {
   var pickedAt = null;   // the draft pin's coordinates, for the report form
   var pickCallback = null; // one-shot: events.js asks for a meeting-point pick
   var entries = [];
-  var filter = "all";   // the chip row: all | dirty | bin | event
   var fitted = false;
   var browseAt = -1;
   var timer = null;
@@ -111,10 +162,31 @@ KOB.mapView = (function () {
     return isFinite(n) ? n : 0;
   }
 
+  // Regency for a point (nearest named area) or, without coordinates, for
+  // a name that contains a known area. Display grouping only.
+  function regencyOf(lat, lng, name) {
+    if (lat || lng) {
+      return AREA_REGENCY[nearestAreaName({ lat: lat, lng: lng })] || "";
+    }
+    var upper = String(name || "").toUpperCase();
+    for (var key in AREA_REGENCY) {
+      if (AREA_REGENCY.hasOwnProperty(key) && upper.indexOf(key) !== -1) { return AREA_REGENCY[key]; }
+    }
+    for (var i = 0; i < REGENCIES.length; i++) {
+      if (upper.indexOf(REGENCIES[i].name.toUpperCase()) !== -1) { return REGENCIES[i].name; }
+    }
+    return "";
+  }
+
+  function visible(entry) {
+    if (entry.kind === "event") { return true; }
+    return mode === "bin" ? entry.kind === "bin" : entry.kind !== "bin";
+  }
+
   // One pipe line per record; the shared KOB.lines() in js/api.js treats
   // EMPTY and ERROR| replies as zero records.
   function timeLabel() {
-    return new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" })
+    return new Intl.DateTimeFormat(KOB.i18n.locale(), { hour: "2-digit", minute: "2-digit" })
       .format(new Date());
   }
 
@@ -122,7 +194,7 @@ KOB.mapView = (function () {
   function dateLabel(text) {
     var date = new Date(text + "T00:00:00");
     if (isNaN(date.getTime())) { return text; }
-    return new Intl.DateTimeFormat(undefined,
+    return new Intl.DateTimeFormat(KOB.i18n.locale(),
       { day: "numeric", month: "short", year: "numeric" }).format(date);
   }
 
@@ -157,20 +229,23 @@ KOB.mapView = (function () {
       var status = isDirty ? String(f[5] || "").toUpperCase() : "";
       out.push({
         kind: isBin ? "bin" : (status === "CLEANED" ? "clean" : "dirty"),
+        reporter: isDirty ? (f[4] || "") : "",
+        regency: "",
         id: f[1],
         area: f[2] || "Unnamed spot",
         desc: f[3] || "",
-        extra: isBin ? (f[4] || "") + " bins" : status.toLowerCase(),
+        extra: isBin ? KOB.t("{type} bins", { type: KOB.t(f[4] || "") }) : KOB.t(status.toLowerCase()),
         photo: isDirty ? (f[6] || "") : "",
         lat: lat,
         lng: lng,
         approx: approx
       });
+      out[out.length - 1].regency = regencyOf(lat, lng, f[2]);
     });
     return out;
   }
 
-  // /api/events: EventID|Title|Category|Date|MaxCap|Count|P1,P2|lat|lng
+  // /api/events: EventID|Title|Category|Date|MaxCap|Count|P1,P2|lat|lng|Points|Org|Status
   function readEvents(text) {
     var out = [];
     KOB.lines(text).forEach(function (line) {
@@ -186,11 +261,14 @@ KOB.mapView = (function () {
         area: f[1] || "Cleanup event",
         desc: f[2] || "",
         date: f[3] || "",
-        extra: (f[5] || "0") + " / " + (f[4] || "0") + " joined" +
+        extra: KOB.t("{count} / {cap} joined", { count: f[5] || "0", cap: f[4] || "0" }) +
           (f[3] ? " · " + dateLabel(f[3]) : ""),
+        points: f.length >= 12 ? (parseInt(f[9], 10) || 0) : 0,
+        completed: f.length >= 12 && f[11] === "COMPLETED",
         photo: "",
         lat: lat,
         lng: lng,
+        regency: regencyOf(lat, lng, f[1]),
         approx: false
       });
     });
@@ -215,7 +293,7 @@ KOB.mapView = (function () {
     banner.entry = entry;
     if (!entry) { el.bannerRoot.hidden = true; return; }
     el.bannerTitle.textContent = entry.area;
-    el.bannerSub.textContent = "Next cleanup · " + entry.extra;
+    el.bannerSub.textContent = KOB.t("Next clean-up") + " · " + entry.extra;
     el.bannerRoot.hidden = false;
   }
 
@@ -228,44 +306,73 @@ KOB.mapView = (function () {
   // Circular pins with white glyphs (map-app pattern), coloured by what
   // Java says the spot is: rust = needs cleaning, jade = bins, brass =
   // event, sea = cleaned. The CSS draws the glyph.
+  // Events usually meet at a reported spot, so an event pin sits up and to
+  // the right of its point like a flag; the spot pin under it stays
+  // reachable for hover, tap and the preview card.
   function pinIcon(kind) {
     return L.divIcon({
       className: "spot-pin spot-pin--" + kind,
       html: "<span></span>",
-      iconSize: [30, 30],
-      iconAnchor: [15, 15]
+      iconSize: [34, 34],
+      iconAnchor: kind === "event" ? [-4, 38] : [17, 17]
     });
+  }
+
+  var KIND_WORDS = { dirty: "to clean", bin: "bin", clean: "cleaned", event: "clean-up event" };
+
+  function pinLabel(entry) {
+    return entry.area + ", " + KOB.t(KIND_WORDS[entry.kind]) +
+      (entry.photo && entry.photo !== "NONE" ? ", " + KOB.t("has photo") : "") +
+      (entry.approx ? ", " + KOB.t("approximate place") : "");
   }
 
   function drawPin(entry) {
     var marker = L.marker([entry.lat, entry.lng], {
       icon: pinIcon(entry.kind),
       keyboard: true,
-      title: entry.area + (entry.approx ? " (approximate)" : ""),
-      riseOnHover: true
+      title: "",
+      alt: pinLabel(entry),
+      riseOnHover: true,
+      zIndexOffset: entry.kind === "dirty" ? 500 : 0
     });
-    marker.on("click", function () { openSheet(entry); reveal(entry); });
+    marker.on("click", function () {
+      // Touch: the first tap previews, a second tap (or the card) opens.
+      if (touchInput() && (!peekEntry || peekEntry.id !== entry.id)) {
+        showPeek(entry, true);
+        return;
+      }
+      hidePeek(true);
+      openSheet(entry);
+      reveal(entry);
+    });
+    marker.on("mouseover", function () { if (!touchInput()) { schedulePeek(entry); } });
+    marker.on("mouseout", function () { if (!touchInput()) { scheduleHide(); } });
     marker.addTo(pinLayer);
+    var node = marker.getElement();
+    if (node) {
+      node.setAttribute("aria-label", pinLabel(entry));
+      node.addEventListener("focus", function () { if (!touchInput()) { showPeek(entry, false); } });
+      node.addEventListener("blur", function () { if (!touchInput()) { scheduleHide(); } });
+    }
+    markers[entry.id + ":" + entry.kind] = marker;
     return marker;
-  }
-
-  // The chip row (js/ui.js) narrows what is drawn without touching the
-  // records: the filter never decides what a spot is, only whether its pin
-  // is on screen right now.
-  function matchesFilter(entry) {
-    if (filter === "all") { return true; }
-    return entry.kind === filter;
-  }
-
-  function visibleEntries() {
-    return entries.filter(matchesFilter);
   }
 
   function render() {
     pinLayer.clearLayers();
-    visibleEntries().forEach(drawPin);
+    markers = {};
+    entries.filter(visible).forEach(drawPin);
+    renderIsland();
+    // A refresh must not close or move an open preview: re-anchor it to
+    // the same spot if it is still there.
+    if (peekEntry) {
+      var still = null;
+      entries.forEach(function (e) { if (e.id === peekEntry.id && e.kind === peekEntry.kind) { still = e; } });
+      if (still && visible(still)) { peekEntry = still; placePeek(); } else { hidePeek(true); }
+    }
     el.empty.hidden = entries.length > 0 || backendDown;
-    el.browse.disabled = visibleEntries().length === 0;
+    el.browse.disabled = entries.length === 0;
+    updateStatus();
     // browseAt survives the 5 s refresh: nextSpot() wraps modulo the list
     // length, so a refresh mid-browse resumes where the person left off
     // instead of always restarting at the first pin.
@@ -274,7 +381,7 @@ KOB.mapView = (function () {
 
     // Frame the island once, when the first spots arrive; after that the
     // view belongs to the person panning.
-    if (!fitted && entries.length > 0) {
+    if (!fitted && entries.length > 0 && layer === "detail") {
       fitted = true;
       var bounds = L.latLngBounds(entries.map(function (e) { return [e.lat, e.lng]; }));
       map.fitBounds(bounds, { padding: [42, 42], maxZoom: 12, animate: false });
@@ -287,23 +394,12 @@ KOB.mapView = (function () {
     el.status.textContent = text;
   }
 
-  // A one-off message ("Finding your location…") that the 5 s poll must not
-  // overwrite a second later. Until the hold expires, updateStatus leaves the
-  // pill alone.
-  var statusHold = 0;
-
-  function holdStatus(text, ms) {
-    statusHold = Date.now() + ms;
-    el.status.hidden = false;
-    setStatus(text);
-  }
-
+  // plural(3, "{n} bin", "{n} bins") -> "3 bins", in the chosen language.
   function plural(count, one, many) {
-    return count + " " + (count === 1 ? one : many);
+    return KOB.t(count === 1 ? one : many, { n: count });
   }
 
   function updateStatus() {
-    if (Date.now() < statusHold) { return; }
     if (backendDown) {
       el.status.hidden = false;
       setStatus("Cannot reach the Java backend. Start Main.java, then reload.");
@@ -315,28 +411,37 @@ KOB.mapView = (function () {
       return;
     }
 
-    // The counts follow the filter: what the person can see is what the
-    // status line describes.
-    var shown = visibleEntries();
-
     // The empty card already says there is nothing; do not say it twice.
-    if (shown.length === 0) {
+    if (entries.length === 0) {
       el.status.hidden = true;
       return;
     }
     el.status.hidden = false;
-    var dirty = shown.filter(function (e) { return e.kind === "dirty"; }).length;
-    var bins = shown.filter(function (e) { return e.kind === "bin"; }).length;
-    var events = shown.filter(function (e) { return e.kind === "event"; }).length;
+    var dirty = entries.filter(function (e) { return e.kind === "dirty"; }).length;
+    if (layer === "island") {
+      var shownCount = entries.filter(function (e) {
+        return mode === "bin" ? e.kind === "bin" : e.kind === "dirty";
+      }).length;
+      setStatus(KOB.t("{what} on the island", {
+        what: mode === "bin" ? plural(shownCount, "{n} bin", "{n} bins")
+          : plural(shownCount, "{n} spot to clean", "{n} spots to clean") }) +
+        " · " + KOB.t("updated {time}", { time: timeLabel() }));
+      return;
+    }
+    var bins = entries.filter(function (e) { return e.kind === "bin"; }).length;
+    var events = entries.filter(function (e) { return e.kind === "event"; }).length;
 
-    setStatus(plural(dirty, "spot", "spots") + " to clean · " +
-      plural(bins, "bin", "bins") + " · " +
-      plural(events, "event", "events") + " · updated " + timeLabel());
+    setStatus(plural(dirty, "{n} spot to clean", "{n} spots to clean") + " · " +
+      plural(bins, "{n} bin", "{n} bins") + " · " +
+      plural(events, "{n} event", "{n} events") + " · " +
+      KOB.t("updated {time}", { time: timeLabel() }));
   }
 
   // ---------- detail sheet ----------
 
   function openSheet(entry) {
+    hidePeek(true);
+    showLayer("detail");
     el.sheetTitle.textContent = entry.area;
     // The report door belongs to the draft-pin sheet; the clean door to a
     // pending dirty spot, and only for a government login.
@@ -349,13 +454,17 @@ KOB.mapView = (function () {
       };
     }
 
-    var meta = (entry.kind === "dirty" ? "Dirty spot"
+    var meta = KOB.t(entry.kind === "dirty" ? "Dirty spot"
       : entry.kind === "bin" ? "Bin spot"
       : entry.kind === "clean" ? "Cleaned spot"
-      : "Cleanup event") + " · " + entry.extra;
+      : "Clean-up event") + " · " + entry.extra +
+      (entry.kind === "event" ? " · " + KOB.t("{n} pts", { n: entry.points }) +
+        (entry.completed ? " · " + KOB.t("completed") : "") : "") +
+      (entry.reporter ? " · " + KOB.t("reported by {who}", { who: entry.reporter }) : "") +
+      (entry.regency ? " · " + entry.regency : "");
 
     if (entry.approx) {
-      meta += " · pin placed by area name, not GPS";
+      meta += " · " + KOB.t("pin placed by area name, not GPS");
     }
     el.sheetMeta.textContent = meta;
 
@@ -372,7 +481,7 @@ KOB.mapView = (function () {
         el.sheetPhotoNote.hidden = false;
       };
       el.sheetPhoto.src = KOB.api.photoUrl(entry.photo);
-      el.sheetPhoto.alt = "Photo of " + entry.area;
+      el.sheetPhoto.alt = KOB.t("Photo of {place}", { place: entry.area });
       el.sheetPhoto.hidden = false;
     } else {
       el.sheetPhoto.hidden = true;
@@ -396,6 +505,7 @@ KOB.mapView = (function () {
   // is the meeting point, and the one-shot callback carries it back.
   function pickForCreate(callback) {
     pickCallback = callback;
+    showLayer("detail");
     if (el.pickNote) {
       el.pickNote.hidden = false;
     }
@@ -410,20 +520,22 @@ KOB.mapView = (function () {
       return;
     }
     if (!map) { return; }
+    hidePeek(true);
+    showLayer("detail");
     if (picked) { map.removeLayer(picked); }
     picked = L.circleMarker([lat, lng], {
       radius: 10,
       weight: 3,
-      color: "#B07E3A",
-      fillColor: "#F6F8F4",
+      color: "#E58E1A",
+      fillColor: "#FFFFFF",
       fillOpacity: 0.95
     }).addTo(map);
     pickedAt = { lat: lat, lng: lng };
 
     el.sheetTitle.textContent = "Location picked";
-    el.sheetMeta.textContent = lat.toFixed(5) + ", " + lng.toFixed(5) + " · draft pin";
-    el.sheetNote.textContent = "Add a photo of the litter — the AI checks " +
-      "it, then the spot goes on the map for everyone.";
+    el.sheetMeta.textContent = lat.toFixed(5) + ", " + lng.toFixed(5) + " · " + KOB.t("draft pin");
+    el.sheetNote.textContent = "Add a photo of the litter — the AI checks it and describes it, then the spot goes on the map for everyone.";
+    if (KOB.aiView && KOB.aiView.close) { KOB.aiView.close(); }
     el.sheetNote.hidden = false;
     el.sheetPhoto.hidden = true;
     el.sheetPhotoNote.hidden = true;
@@ -437,6 +549,7 @@ KOB.mapView = (function () {
   // Put the pin in the top third, because the sheet covers the bottom. This
   // answers the tap: the thing tapped is now clearly in view.
   function reveal(entry, zoom) {
+    showLayer("detail");
     if (!map || !entry || typeof entry.lat !== "number") { return; }
     var targetZoom = zoom || Math.max(map.getZoom(), 13);
     var point = map.project([entry.lat, entry.lng], targetZoom);
@@ -448,10 +561,10 @@ KOB.mapView = (function () {
 
   // Keyboard route to the same information a tap gives: step through pins.
   function nextSpot() {
-    var list = visibleEntries();
-    if (list.length === 0) { return; }
-    browseAt = (browseAt + 1) % list.length;
-    var entry = list[browseAt];
+    var shown = entries.filter(visible);
+    if (shown.length === 0) { return; }
+    browseAt = (browseAt + 1) % shown.length;
+    var entry = shown[browseAt];
     openSheet(entry);
     reveal(entry, 14);
   }
@@ -501,38 +614,347 @@ KOB.mapView = (function () {
   }
 
   // The events page's "See the meeting point on the map" link.
-  //
-  // A reload can land straight on the Cleanups page, where the map has never
-  // been opened and has no pins yet — asking for an event there used to do
-  // nothing at all. Start the map if needed and wait briefly for its first
-  // load instead.
   function showEvent(eventId) {
-    var tries = 0;
-
-    function attempt() {
-      var found = null;
-      entries.forEach(function (entry) {
-        if (entry.kind === "event" && entry.id === eventId) { found = entry; }
-      });
-      if (!found) { return false; }
+    var found = null;
+    entries.forEach(function (entry) {
+      if (entry.kind === "event" && entry.id === eventId) { found = entry; }
+    });
+    if (found) {
       openSheet(found);
       reveal(found, 14);
-      return true;
+    }
+  }
+
+
+  // ---------- the two layers ----------
+
+  // Creates the Leaflet map the first time the real-map layer is shown
+  // (it needs a visible box to measure), then keeps it.
+  function ensureMap() {
+    document.getElementById("map").getBoundingClientRect();
+    if (!map) { init(); }
+    map.invalidateSize();
+  }
+
+  function showLayer(which) {
+    if (which === layer && (which === "island" || map)) { return; }
+    layer = which;
+    el.island.hidden = which !== "island";
+    el.detail.hidden = which !== "detail";
+    el.page.classList.toggle("is-detail", which === "detail");
+    if (which === "detail") {
+      ensureMap();
+      render();
+    } else {
+      hidePeek(true);
+      closeSheet();
+      renderIsland();
+    }
+  }
+
+  function openRegency(regency) {
+    fitted = true;
+    showLayer("detail");
+    moveTo(regency.centre[0], regency.centre[1], regency.zoom);
+  }
+
+  // ---------- the pixel island ----------
+
+  function counts(regencyName) {
+    var n = 0;
+    entries.forEach(function (e) {
+      if (e.regency !== regencyName || e.kind === "event") { return; }
+      if (mode === "bin" ? e.kind === "bin" : e.kind === "dirty") { n++; }
+    });
+    return n;
+  }
+
+  function countLabel(n) {
+    return mode === "bin"
+      ? plural(n, "{n} bin", "{n} bins")
+      : plural(n, "{n} spot to clean", "{n} spots to clean");
+  }
+
+  var islandBuilt = false;
+
+  function buildIsland() {
+    if (islandBuilt) { return; }
+    islandBuilt = true;
+    REGENCIES.forEach(function (r, i) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "regency-pin";
+      button.style.left = (r.x / ISLAND_W * 100) + "%";
+      button.style.top = (r.y / ISLAND_H * 100) + "%";
+      button.setAttribute("data-regency", r.name);
+      button.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3h4l1 1h4l1-1h4v11h-4l-1 1H6l-1-1H1z"/><path class="pin-hole" d="M7 5h2v1h1v2H9v1H7V8H6V6h1z"/></svg><span class="regency-count"></span>';
+      button.addEventListener("click", function () { openRegency(r); });
+      button.addEventListener("mouseenter", function () { highlight(r); });
+      button.addEventListener("mouseleave", function () { highlight(null); });
+      button.addEventListener("focus", function () { highlight(r); });
+      button.addEventListener("blur", function () { highlight(null); });
+      el.markers.appendChild(button);
+      r.button = button;
+
+      var li = document.createElement("li");
+      var item = document.createElement("button");
+      item.type = "button";
+      item.className = "regency-item";
+      item.innerHTML = '<span class="regency-name"></span><span class="regency-num"></span>';
+      item.querySelector(".regency-name").textContent = r.name;
+      item.addEventListener("click", function () { openRegency(r); closePanelOnNarrow(); });
+      item.addEventListener("mouseenter", function () { highlight(r); });
+      item.addEventListener("mouseleave", function () { highlight(null); });
+      li.appendChild(item);
+      el.regencyList.appendChild(li);
+      r.item = item;
+      r.index = i + 1;
+    });
+
+    // Hovering the land itself highlights the regency under the pointer:
+    // a per-pixel regency index built once from the nine highlight images.
+    buildRegionIndex();
+    el.islandArt.addEventListener("mousemove", function (e) {
+      var r = regencyAt(e);
+      if (r !== hoverRegency) { highlight(r); }
+    });
+    el.islandArt.addEventListener("mouseleave", function () { highlight(null); });
+    el.islandArt.addEventListener("click", function (e) {
+      if (e.target.closest && e.target.closest(".regency-pin")) { return; }
+      var r = regencyAt(e);
+      if (r) { openRegency(r); }
+    });
+
+  }
+
+  // ---------- the sidebar: layer switch + regencies ----------
+  // One drawer for both layers. On narrow screens it closes itself after a
+  // choice so the map is visible again; on desktop it may stay open.
+
+  function setPanel(open) {
+    el.panel.classList.toggle("is-open", open);
+    el.arrow.setAttribute("aria-expanded", open ? "true" : "false");
+    el.scrim.hidden = !open;
+    if (open) { el.panelClose.focus(); }
+  }
+
+  function panelOpen() { return el.panel.classList.contains("is-open"); }
+
+  function closePanelOnNarrow() {
+    if (window.innerWidth < 1024) { setPanel(false); }
+  }
+
+  function buildRegionIndex() {
+    var base = new Image();
+    base.onload = function () {
+      var canvas = document.createElement("canvas");
+      canvas.width = ISLAND_W;
+      canvas.height = ISLAND_H;
+      var ctx = canvas.getContext("2d", { willReadFrequently: true });
+      try {
+        ctx.drawImage(base, 0, 0);
+        var basePixels = ctx.getImageData(0, 0, ISLAND_W, ISLAND_H).data;
+        var index = new Uint8Array(ISLAND_W * ISLAND_H);
+        var loaded = 0;
+        REGENCIES.forEach(function (r, i) {
+          var img = new Image();
+          img.onload = function () {
+            ctx.clearRect(0, 0, ISLAND_W, ISLAND_H);
+            ctx.drawImage(img, 0, 0);
+            var px = ctx.getImageData(0, 0, ISLAND_W, ISLAND_H).data;
+            for (var p = 0; p < index.length; p++) {
+              if (px[p * 4] !== basePixels[p * 4] || px[p * 4 + 2] !== basePixels[p * 4 + 2]) {
+                index[p] = i + 1;
+              }
+            }
+            loaded++;
+            if (loaded === REGENCIES.length) { regionIndex = index; }
+          };
+          img.src = "assets/pixel/map-" + r.file + ".png";
+        });
+      } catch (err) {
+        regionIndex = null;  // canvas unavailable: the markers still work
+      }
+    };
+    base.src = "assets/pixel/map-bali.png";
+  }
+
+  function regencyAt(e) {
+    if (!regionIndex) { return null; }
+    var box = el.islandMap.getBoundingClientRect();
+    var x = Math.floor((e.clientX - box.left) / box.width * ISLAND_W);
+    var y = Math.floor((e.clientY - box.top) / box.height * ISLAND_H);
+    if (x < 0 || y < 0 || x >= ISLAND_W || y >= ISLAND_H) { return null; }
+    var n = regionIndex[y * ISLAND_W + x];
+    return n ? REGENCIES[n - 1] : null;
+  }
+
+  function highlight(r) {
+    hoverRegency = r;
+    REGENCIES.forEach(function (x) {
+      if (x.button) { x.button.classList.toggle("is-hot", x === r); }
+      if (x.item) { x.item.classList.toggle("is-hot", x === r); }
+    });
+    if (r) {
+      el.highlight.src = "assets/pixel/map-" + r.file + ".png";
+      el.highlight.hidden = false;
+      el.panelTitle.textContent = r.name;
+      el.panelNote.textContent = KOB.t("{count}. Choose it to open its map.", { count: countLabel(counts(r.name)) });
+    } else {
+      el.highlight.hidden = true;
+      el.panelTitle.textContent = "Bali’s regencies";
+      el.panelNote.textContent = "Choose a regency to open its map.";
+    }
+  }
+
+  function renderIsland() {
+    if (!islandBuilt) { return; }
+    REGENCIES.forEach(function (r) {
+      var n = counts(r.name);
+      r.button.querySelector(".regency-count").textContent = n > 0 ? String(n) : "";
+      r.button.classList.toggle("has-spots", n > 0);
+      r.button.setAttribute("aria-label", KOB.t("{place}: {count}. Open its map.", { place: r.name, count: countLabel(n) }));
+      r.item.querySelector(".regency-num").textContent = String(n);
+      r.item.setAttribute("aria-label", r.name + ", " + countLabel(n));
+    });
+    if (hoverRegency) { highlight(hoverRegency); }
+  }
+
+  // ---------- BIN / TRASH switch ----------
+
+  function setMode(next) {
+    mode = next;
+    var bin = mode === "bin";
+    el.layerTrash.classList.toggle("is-on", !bin);
+    el.layerTrash.setAttribute("aria-checked", bin ? "false" : "true");
+    el.layerBin.classList.toggle("is-on", bin);
+    el.layerBin.setAttribute("aria-checked", bin ? "true" : "false");
+    el.drawerMode.textContent = KOB.t(bin ? "Bins" : "Trash reports");
+    el.drawerMode.classList.toggle("is-bin", bin);
+    browseAt = -1;
+    if (map) { render(); } else { renderIsland(); }
+    updateStatus();
+  }
+
+  // ---------- the preview card (new) ----------
+
+  function schedulePeek(entry) {
+    clearTimeout(peekHideTimer);
+    clearTimeout(peekShowTimer);
+    peekShowTimer = setTimeout(function () { showPeek(entry, false); }, 150);
+  }
+
+  function scheduleHide() {
+    clearTimeout(peekShowTimer);
+    clearTimeout(peekHideTimer);
+    peekHideTimer = setTimeout(function () { hidePeek(false); }, 250);
+  }
+
+  function showPeek(entry, byTouch) {
+    clearTimeout(peekHideTimer);
+    if (!map || layer !== "detail") { return; }
+    peekEntry = entry;
+
+    el.peekTitle.textContent = entry.area;
+    el.peekChip.textContent = entry.kind === "dirty" ? "To clean"
+      : entry.kind === "clean" ? "Cleaned"
+      : entry.kind === "bin" ? "Bin" : "Event";
+    el.peekChip.className = "chip chip--" + entry.kind;
+
+    var desc = entry.kind === "event"
+      ? entry.desc + " · " + entry.extra
+      : entry.kind === "bin" ? entry.extra + (entry.desc ? " · " + entry.desc : "")
+      : entry.desc;
+    el.peekDesc.textContent = desc || "No description";
+
+    var meta = [];
+    if (entry.reporter) { meta.push(KOB.t("Reported by {who}", { who: entry.reporter })); }
+    if (entry.kind === "event") {
+      meta.push(KOB.t("{n} pts", { n: entry.points }) + (entry.completed ? " · " + KOB.t("completed") : ""));
+    }
+    if (entry.regency) { meta.push(entry.regency); }
+    if (entry.approx) { meta.push("approximate place"); }
+    el.peekMeta.textContent = meta.join(" · ");
+
+    // Photo: a pixel placeholder first, the photo fades in once loaded;
+    // each photo is requested once; a missing one shows "No photo".
+    el.peekPhoto.textContent = "";
+    el.peekPhoto.className = "peek-photo";
+    var name = entry.photo && entry.photo !== "NONE" ? entry.photo : "";
+    if (entry.kind === "event") {
+      el.peekPhoto.innerHTML = KOB.pixel.scene(entry.desc);
+      el.peekPhoto.classList.add("is-art");
+    } else if (!name || photoCache[name] === "missing") {
+      el.peekPhoto.classList.add("is-empty");
+      el.peekPhoto.textContent = "No photo";
+    } else {
+      el.peekPhoto.classList.add("is-loading");
+      var img = new Image();
+      img.alt = KOB.t("Photo of {place}", { place: entry.area });
+      img.decoding = "async";
+      img.onload = function () {
+        photoCache[name] = "ok";
+        if (peekEntry === entry) {
+          el.peekPhoto.classList.remove("is-loading");
+          el.peekPhoto.appendChild(img);
+        }
+      };
+      img.onerror = function () {
+        photoCache[name] = "missing";
+        if (peekEntry === entry) {
+          el.peekPhoto.classList.remove("is-loading");
+          el.peekPhoto.classList.add("is-empty");
+          el.peekPhoto.textContent = "No photo";
+        }
+      };
+      img.src = KOB.api.photoUrl(name);
     }
 
-    if (attempt()) { return; }
-    if (!map) { start(); }
+    el.peek.classList.toggle("is-touch", !!byTouch);
+    el.peek.setAttribute("role", byTouch ? "dialog" : "tooltip");
+    el.peek.setAttribute("aria-label", KOB.t("Preview: {place}", { place: entry.area }));
+    el.peek.hidden = false;
+    placePeek();
+  }
 
-    (function retry() {
-      if (attempt() || tries++ > 24) { return; }
-      setTimeout(retry, 250);
-    })();
+  // Desktop: above the pin, flipped below / sideways near the edges.
+  // Touch: CSS docks the card at the bottom of the map instead.
+  function placePeek() {
+    if (!peekEntry || !map || el.peek.hidden) { return; }
+    if (el.peek.classList.contains("is-touch")) {
+      el.peek.style.left = "";
+      el.peek.style.top = "";
+      return;
+    }
+    var point = map.latLngToContainerPoint([peekEntry.lat, peekEntry.lng]);
+    var mapBox = document.getElementById("map").getBoundingClientRect();
+    var pageBox = el.page.getBoundingClientRect();
+    var x = point.x + mapBox.left - pageBox.left;
+    var y = point.y + mapBox.top - pageBox.top;
+    var w = el.peek.offsetWidth;
+    var h = el.peek.offsetHeight;
+    var left = Math.min(Math.max(8, x - w / 2), pageBox.width - w - 8);
+    var top = y - h - 24;
+    if (top < 8) { top = y + 24; }
+    if (top + h > pageBox.height - 8) { top = Math.max(8, y - h / 2); left = x + 24 + w < pageBox.width ? x + 24 : x - w - 24; }
+    // Whatever side it lands on, the card stays fully inside the map.
+    left = Math.min(Math.max(8, left), pageBox.width - w - 8);
+    top = Math.min(Math.max(8, top), pageBox.height - h - 8);
+    el.peek.style.left = left + "px";
+    el.peek.style.top = top + "px";
+  }
+
+  function hidePeek(now) {
+    clearTimeout(peekShowTimer);
+    clearTimeout(peekHideTimer);
+    if (!now && el.peek.matches(":hover, :focus-within")) { return; }
+    peekEntry = null;
+    el.peek.hidden = true;
   }
 
   // ---------- backend ----------
 
   function refresh() {
-    if (!map) { return Promise.resolve(); }
     return Promise.all([
       KOB.api.spots(),
       KOB.api.events()
@@ -550,7 +972,7 @@ KOB.mapView = (function () {
 
       backendDown = false;
       entries = readSpots(spotsReply).concat(readEvents(eventsReply));
-      render();
+      if (map) { render(); } else { renderIsland(); updateBanner(); }
       updateStatus();
       updateBanner();
     }).then(function () {
@@ -564,7 +986,7 @@ KOB.mapView = (function () {
       var count = parseInt(reply.split("|")[1], 10) || 0;
       el.pending.textContent = count === 0
         ? "Nothing waiting for a government check"
-        : count + (count === 1 ? " report needs" : " reports need") + " a government check";
+        : KOB.t(count === 1 ? "{n} report needs a government check" : "{n} reports need a government check", { n: count });
       el.pending.hidden = false;
     });
   }
@@ -586,6 +1008,7 @@ KOB.mapView = (function () {
 
     var tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
+      className: "night-tiles",
       attribution: "&copy; OpenStreetMap contributors"
     }).addTo(map);
 
@@ -611,7 +1034,12 @@ KOB.mapView = (function () {
       new ResizeObserver(function () { map.invalidateSize(); }).observe(box);
     }
 
-    map.on("click", function (event) { pick(event.latlng.lat, event.latlng.lng); });
+    map.on("click", function (event) {
+      // Touch: tapping empty map first dismisses an open preview.
+      if (peekEntry && el.peek.classList.contains("is-touch")) { hidePeek(true); return; }
+      pick(event.latlng.lat, event.latlng.lng);
+    });
+    map.on("movestart zoomstart", function () { hidePeek(true); });
 
     // The map is a canvas for pointers; give keyboard users the same tools
     // through the buttons, and say so once.
@@ -623,7 +1051,6 @@ KOB.mapView = (function () {
       pick(centre.lat, centre.lng);
     });
     el.close.addEventListener("click", closeSheet);
-    el.bannerGo.addEventListener("click", showBannerEvent);
 
     // Phase 5: the draft-pin sheet's door into the photo report form.
     // The picked coordinates and the nearest area name travel with it.
@@ -649,37 +1076,21 @@ KOB.mapView = (function () {
 
     el.locate.addEventListener("click", function () {
       if (!navigator.geolocation) {
-        holdStatus("This browser cannot share a location. Pick the spot by tapping the map.", 9000);
+        setStatus("This browser cannot share a location. Pick the spot by tapping the map.");
         return;
       }
-
-      // Some browsers never call back at all while a permission prompt sits
-      // unanswered, so the button always resolves to a message on its own:
-      // a volunteer in the field is never left watching a spinner.
-      var answered = false;
-      var guard = setTimeout(function () {
-        finish("Location is taking too long. Pick the spot by tapping the map.");
-      }, 9000);
-
-      function finish(text) {
-        if (answered) { return; }
-        answered = true;
-        clearTimeout(guard);
-        holdStatus(text, 9000);
-      }
-
-      holdStatus("Finding your location…", 12000);
+      setStatus("Finding your location…");
       navigator.geolocation.getCurrentPosition(function (position) {
         var lat = position.coords.latitude;
         var lng = position.coords.longitude;
         if (mine) { map.removeLayer(mine); }
         mine = L.circleMarker([lat, lng], {
-          radius: 8, weight: 3, color: "#FFFFFF", fillColor: "#0E3B36", fillOpacity: 1
+          radius: 8, weight: 3, color: "#FFFFFF", fillColor: "#2E9A62", fillOpacity: 1
         }).addTo(map);
         moveTo(lat, lng, 15);
-        finish("Location found — tap the map to report the spot you are standing at.");
+        updateStatus();
       }, function () {
-        finish("Location unavailable. Pick the spot by tapping the map.");
+        setStatus("Location unavailable. Pick the spot by tapping the map.");
       }, { timeout: 8000, maximumAge: 60000 });
     });
 
@@ -687,14 +1098,8 @@ KOB.mapView = (function () {
   }
 
   function start() {
-    // Force layout first: the tab was display:none a moment ago, and Leaflet
-    // would otherwise measure a zero-size box and lay its tiles out for that.
-    document.getElementById("map").getBoundingClientRect();
-
-    if (!map) {
-      init();
-    }
-    map.invalidateSize();
+    buildIsland();
+    if (layer === "detail") { ensureMap(); }
     refresh();
 
     if (timer) { clearInterval(timer); }
@@ -730,17 +1135,80 @@ KOB.mapView = (function () {
       bannerTitle: document.getElementById("banner-title"),
       bannerSub: document.getElementById("banner-sub"),
       bannerGo: document.getElementById("banner-go"),
-      fab: document.getElementById("map-fab")
+      fab: document.getElementById("map-fab"),
+      page: document.getElementById("page-map"),
+      island: document.getElementById("island"),
+      islandArt: document.querySelector(".island-art"),
+      islandMap: document.getElementById("island-map"),
+      highlight: document.getElementById("island-highlight"),
+      markers: document.getElementById("island-markers"),
+      arrow: document.getElementById("island-arrow"),
+      panel: document.getElementById("island-panel"),
+      panelTitle: document.getElementById("island-panel-title"),
+      panelNote: document.getElementById("island-panel-note"),
+      regencyList: document.getElementById("regency-list"),
+      detail: document.getElementById("map-detail"),
+      back: document.getElementById("map-back"),
+      panelClose: document.getElementById("island-panel-close"),
+      scrim: document.getElementById("panel-scrim"),
+      layerTrash: document.getElementById("layer-trash"),
+      layerBin: document.getElementById("layer-bin"),
+      drawerMode: document.getElementById("drawer-mode"),
+      aiOpen: document.getElementById("ai-open"),
+      peek: document.getElementById("map-peek"),
+      peekPhoto: document.getElementById("peek-photo"),
+      peekTitle: document.getElementById("peek-title"),
+      peekChip: document.getElementById("peek-chip"),
+      peekDesc: document.getElementById("peek-desc"),
+      peekMeta: document.getElementById("peek-meta"),
+      peekMore: document.getElementById("peek-more")
     };
+
+    el.back.addEventListener("click", function () { showLayer("island"); });
+    el.arrow.addEventListener("click", function () { setPanel(!panelOpen()); });
+    el.panelClose.addEventListener("click", function () { setPanel(false); el.arrow.focus(); });
+    el.scrim.addEventListener("click", function () { setPanel(false); });
+    [el.layerTrash, el.layerBin].forEach(function (button) {
+      button.addEventListener("click", function () {
+        setMode(button.getAttribute("data-mode"));
+      });
+    });
+    el.aiOpen.addEventListener("click", function () {
+      if (KOB.aiView && KOB.aiView.open) { KOB.aiView.open(); }
+    });
+    // The whole banner is the door to the next clean-up, not just its arrow.
+    el.bannerRoot.addEventListener("click", showBannerEvent);
+    el.peekMore.addEventListener("click", function () {
+      var entry = peekEntry;
+      if (!entry) { return; }
+      hidePeek(true);
+      openSheet(entry);
+      reveal(entry);
+    });
+    el.peek.addEventListener("mouseenter", function () { clearTimeout(peekHideTimer); });
+    el.peek.addEventListener("mouseleave", function () { scheduleHide(); });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !el.peek.hidden) { hidePeek(true); }
+      if (e.key === "Escape" && panelOpen()) { setPanel(false); el.arrow.focus(); }
+    });
+    window.addEventListener("resize", placePeek);
   }
 
   collect();
+
+  // A new language: rebuild the sentences made from pieces.
+  KOB.i18n.onChange(function () {
+    setMode(mode);
+    renderIsland();
+    updateBanner();
+  });
 
   // afterReport is registered here too: js/report.js asks the map page to
   // show the new pin as soon as a report is accepted (the 5 s poll would
   // otherwise be the first time it is drawn).
   KOB.pages.map = {
     onShow: start,
+    regencyOf: regencyOf,
     afterReport: afterReport,
     afterAdd: afterAdd,
     showEvent: showEvent,
@@ -761,14 +1229,10 @@ KOB.mapView = (function () {
     afterAdd: afterAdd,
     showEvent: showEvent,
     pickForCreate: pickForCreate,
-    // The chip row's filter (js/ui.js): redraw with just one kind of pin.
-    setFilter: function (kind) {
-      filter = kind || "all";
-      render();
-      updateStatus();
-    },
     // The Leaflet instance, for the photo report and Gov tools that come
     // next: they need the tapped coordinates.
-    getMap: function () { return map; }
+    getMap: function () { return map; },
+    regencyOf: regencyOf,
+    showLayer: showLayer
   };
 })();

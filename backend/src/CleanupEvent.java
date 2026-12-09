@@ -19,6 +19,17 @@ public class CleanupEvent {
     // participantCount records how many slots are actually used.
     private String[] participantIds;
     private int participantCount;
+    // Reward set by the organizer (Subak redesign): the points every
+    // participant earns when the organizer marks the event complete.
+    // organizerId is "" for events created before this field existed;
+    // completed flips to true exactly once (the points are paid once).
+    private int rewardPoints;
+    private String organizerId;
+    private boolean completed;
+    // Cover poster (field 13): file name of an uploaded photo in
+    // data/photos/, or "" when the organizer added none (the web app
+    // then shows the category's pixel scene).
+    private String posterPhoto;
 
     // Constructor sets the event info and creates an EMPTY
     // participant array sized to the maximum capacity. Location
@@ -34,6 +45,10 @@ public class CleanupEvent {
         this.maxCapacity = maxCapacity;
         this.participantIds = new String[maxCapacity];  // fixed-size plain array
         this.participantCount = 0;                      // nobody has joined yet
+        this.rewardPoints = 0;
+        this.organizerId = "";
+        this.completed = false;
+        this.posterPhoto = "";
         if (BaliSpot.isValidCoordinate(latitude, longitude)) {
             this.latitude = latitude;
             this.longitude = longitude;
@@ -53,6 +68,46 @@ public class CleanupEvent {
     public double getLongitude() { return longitude; }
     public int getParticipantCount() { return participantCount; }
     public boolean hasLocation() { return BaliSpot.isValidCoordinate(latitude, longitude); }
+    public int getRewardPoints() { return rewardPoints; }
+    public String getOrganizerId() { return organizerId; }
+    public boolean isCompleted() { return completed; }
+
+    // ---- Reward / organizer / completion (Subak redesign) ----
+    // Range and permission rules live in Member 2's BaliEcoManager; these
+    // setters only store what the manager already validated. A negative
+    // value is stored as 0 so a bad caller can never take points away.
+    public void setRewardPoints(int points) { this.rewardPoints = Math.max(0, points); }
+    public void setOrganizerId(String organizerId) {
+        this.organizerId = organizerId == null ? "" : organizerId;
+    }
+    public void markCompleted() { this.completed = true; }
+
+    // Poster file name; '|' or line breaks are refused so the value can
+    // never corrupt the pipe-delimited events.txt line. "NONE" means none.
+    public String getPosterPhoto() { return posterPhoto; }
+    public void setPosterPhoto(String posterPhoto) {
+        String value = posterPhoto == null ? "" : posterPhoto.trim();
+        if ("NONE".equals(value) || value.indexOf('|') >= 0
+                || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
+            value = "";
+        }
+        this.posterPhoto = value;
+    }
+
+    // True when this user may manage the event: its own organizer, or any
+    // organizer for an older event whose organizer was never recorded.
+    public boolean isManagedBy(String userId) {
+        return organizerId.isEmpty() || organizerId.equalsIgnoreCase(userId);
+    }
+
+    // Participant at a position in the used part of the array (0-based),
+    // so the manager can pay each participant without a Java collection.
+    public String getParticipantAt(int index) {
+        if (index < 0 || index >= participantCount) {
+            return null;
+        }
+        return participantIds[index];
+    }
 
     // Loops through only the USED part of the array and checks
     // (case-insensitively) whether this user already joined.
@@ -119,14 +174,20 @@ public class CleanupEvent {
     }
 
     // One pipe-separated line for events.txt:
-    //   EventID|Title|Category|Date|MaxCap|Count|P1,P2|lat|lng   (9 fields)
-    // MaxCap stays field 4 and Count field 5 because the C# events page
-    // reads seats from those exact positions; the two coordinate fields
-    // are APPENDED at the very end only, so old 7-field lines still load.
+    //   EventID|Title|Category|Date|MaxCap|Count|P1,P2|lat|lng|Points|OrganizerID|Status|Poster
+    // (13 fields; Poster is "NONE" when the event has no cover poster).
+    // MaxCap stays field 4 and Count field 5 because the C#
+    // events page reads seats from those exact positions; coordinates and
+    // the three reward fields are APPENDED at the very end only, so old
+    // 7- and 9-field lines still load. OrganizerID is "NONE" when unknown,
+    // Status is OPEN or COMPLETED.
     public String toFileString() {
         return eventId + "|" + title + "|" + category + "|" + date + "|"
                 + maxCapacity + "|" + participantCount + "|" + getParticipantsCsv()
-                + "|" + coord(latitude) + "|" + coord(longitude);
+                + "|" + coord(latitude) + "|" + coord(longitude)
+                + "|" + rewardPoints + "|" + (organizerId.isEmpty() ? "NONE" : organizerId)
+                + "|" + (completed ? "COMPLETED" : "OPEN")
+                + "|" + (posterPhoto.isEmpty() ? "NONE" : posterPhoto);
     }
 
     // Six-decimal text for one coordinate value, e.g. -8.718000.

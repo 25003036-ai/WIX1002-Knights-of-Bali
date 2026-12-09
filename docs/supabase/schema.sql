@@ -3,11 +3,14 @@
 --
 -- Column names map 1:1 to the pipe-delimited fields in data/*.txt so the
 -- Java SyncManager can translate rows without a mapping layer:
---   users.txt:   ROLE|UserId|Name|Points|PasswordSalt|PasswordHash
+--   users.txt:   ROLE|UserId|Name|Points|Level|Salt|Hash|AvatarPhoto
 --   spots.txt:   BIN|SpotID|Area|Desc|Bins|NONE|lat|lng
 --                DIRTY|SpotID|Area|Desc|ReporterID|Status|Photo|lat|lng
---   events.txt:  EventID|Title|Category|Date|MaxCap|Count|P1,P2|lat|lng
+--   events.txt:  EventID|Title|Category|Date|MaxCap|Count|P1,P2|lat|lng|
+--                RewardPoints|OrganizerID|OPEN/COMPLETED
 --   logs.txt:    LogID|UserID|EventID|TrashType|WeightKg|PointsEarned
+-- (A project created from an older copy of this file: run
+--  migration-subak.sql once to add the avatar/event columns.)
 --
 -- Every table carries updated_at + machine_id for offline sync:
 --   last-write-wins by updated_at, and CLEANED spot status is sticky.
@@ -21,6 +24,9 @@ create table if not exists users (
     points        integer not null default 0,
     password_salt text not null default '',
     password_hash text not null default '',
+    avatar_photo  text,                     -- photo name | 'NONE' | NULL = not sent yet
+    streak_days      integer,               -- days in a row with a trash log | NULL = not sent yet
+    last_streak_date text,                  -- yyyy-MM-dd (UTC+8) | 'NONE' | NULL
     updated_at    timestamptz not null default now(),
     machine_id    text not null default ''
 );
@@ -49,6 +55,10 @@ create table if not exists events (
     participants  text not null default 'NONE', -- CSV of user ids or NONE
     lat           double precision not null default 0,
     lng           double precision not null default 0,
+    reward_points integer,                  -- 0..200, NULL = not sent yet
+    organizer_id  text,                     -- user id | 'NONE' | NULL
+    status        text,                     -- OPEN | COMPLETED | NULL
+    poster_photo  text,                     -- cover poster photo name | 'NONE' | NULL
     updated_at    timestamptz not null default now(),
     machine_id    text not null default ''
 );

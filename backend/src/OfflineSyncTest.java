@@ -58,11 +58,12 @@ public class OfflineSyncTest {
     // failFor; select() returns programmed rows.
     static class StubClient extends SupabaseClient {
         boolean reachableFlag = false;
-        Log failIds = new Log();
-        Log upserted = new Log();
-        Log deleted = new Log();
-        Log uploadedPhotos = new Log();
-        Log downloadedStub = new Log();
+        Bag failIds = new Bag();
+        Bag upserted = new Bag();
+        Bag deleted = new Bag();
+        Bag uploadedPhotos = new Bag();
+        Bag downloadedStub = new Bag();
+        boolean subakColumns = false;
         String[][] selectResult = new String[0][];
         String selectTable = "";
 
@@ -73,6 +74,11 @@ public class OfflineSyncTest {
         @Override
         public boolean reachable() {
             return reachableFlag;
+        }
+
+        @Override
+        public boolean hasColumn(String table, String column) {
+            return subakColumns;
         }
 
         @Override
@@ -128,6 +134,7 @@ public class OfflineSyncTest {
     }
 
     public static void main(String[] args) throws Exception {
+        SmokeTest.protectConfig();          // these tests rewrite config.txt
         testDisabledManagerIsNoOp();
         testOfflineAppendsWithHeartbeat();
         testReplayStopsAtFirstErrorRemainsQueued();
@@ -136,6 +143,9 @@ public class OfflineSyncTest {
         testLastWriteWinsOnUsers();
         testPullSkipsRowWithBadTimestamp();
         testMissingPhotoDoesNotBlockFlush();
+        testLocalWritesSendUpdatedAt();
+        testSubakFieldsSyncSafely();
+        testStreakAndPosterSync();
 
         System.out.println();
         System.out.println("RESULT: " + pass + " passed, " + fail + " failed");
@@ -172,14 +182,14 @@ public class OfflineSyncTest {
     static void testDisabledManagerIsNoOp() throws Exception {
         System.out.println("=== offline test: disabled manager is a no-op ===");
         freshData();
-        // Simulate "sync fully off": an EMPTY config.txt disables the
-        // layer even though config.example.txt now carries committed
-        // defaults (config.txt overrides; zero keys = off).
-        SmokeTest.writeFile("config.txt", "# sync deliberately off\n");
+        // Simulate "sync fully off": an empty SUPABASE_URL= line in
+        // config.txt disables the layer even though config.example.txt
+        // carries committed defaults (the documented off switch).
+        SmokeTest.writeFile("config.txt", "SUPABASE_URL=\n");
         FileManager fm = new FileManager();
         BaliEcoManager m = new BaliEcoManager(fm);
         SyncManager sync = SyncManager.attach(m, fm);
-        check("attach with empty config.txt -> DISABLED", sync == SyncManager.DISABLED);
+        check("attach with SUPABASE_URL= (empty) -> DISABLED", sync == SyncManager.DISABLED);
         User u = m.registerUser("Disabled Tester", "LOCAL", "pass123");
         check("register still works with DISABLED sync", u != null);
         sync.recordChange("users", "U001", "{}", "");
@@ -390,6 +400,185 @@ public class OfflineSyncTest {
         new java.io.File(photos, "GONE.jpg").delete();
     }
 
+    // Every local write stamps the row, so the cloud copy carries a fresh
+    // updated_at and other machines take the change (before this, edits
+    // after the first insert never reached anyone). Without the Subak
+    // columns in the cloud, rows go out without those fields.
+    static void testLocalWritesSendUpdatedAt() throws Exception {
+        System.out.println("=== offline test: local writes send updated_at ===");
+        freshData();
+        FileManager fm = new FileManager();
+        BaliEcoManager m = new BaliEcoManager(fm);
+        StubClient stub = new StubClient();
+        stub.reachableFlag = true;
+        SyncManager sync = new SyncManager(stub, "data/pending_sync.txt", m, fm);
+        m.setSync(sync);
+        sync.runOneCycle();                          // online, no Subak columns
+        check("no Subak columns detected", !sync.hasSubakColumns());
+
+        User u = m.registerUser("Stamp Tester", "LOCAL", "pass123");
+        String first = stub.upserted.get(stub.upserted.size() - 1);
+        check("user row carries updated_at", first.contains("\"updated_at\":\""));
+        check("no avatar_photo while the cloud lacks the column",
+                !first.contains("avatar_photo"));
+        Instant before = m.findUserById(u.getUserId()).getUpdatedAt();
+        check("local record stamped (not EPOCH)", !Instant.EPOCH.equals(before));
+
+        Thread.sleep(5);
+        m.logTrash(u.getUserId(), "", "Plastic", 1.0);
+        Instant after = m.findUserById(u.getUserId()).getUpdatedAt();
+        check("a later change re-stamps the user (newer updated_at)", after.isAfter(before));
+    }
+
+    // Profile pictures and event points/organizer/status sync once the
+    // cloud has the columns; an unknown cloud value ("" = NULL / missing)
+    // never wipes local data; COMPLETED is sticky.
+    static void testStreakAndPosterSync() throws Exception {
+        System.out.println("=== offline test: streak and poster sync ===");
+        freshData();
+        FileManager fm = new FileManager();
+        BaliEcoManager m = new BaliEcoManager(fm);
+        StubClient stub = new StubClient();
+        stub.reachableFlag = true;
+        stub.subakColumns = true;
+        SyncManager sync = new SyncManager(stub, "data/pending_sync.txt", m, fm);
+        m.setSync(sync);
+        sync.runOneCycle();
+        check("streak/poster columns detected", sync.hasStreakColumns());
+
+        User u = m.registerUser("Streak Syncer", "LOCAL", "pass123");
+        m.setTodayForTest("2026-12-08");
+        m.logTrash(u.getUserId(), "NONE", "Plastic", 1.0);
+        String userRow = "";
+        for (int i = 0; i < stub.upserted.size(); i++) {
+            if (stub.upserted.get(i).startsWith("users:")) {
+                userRow = stub.upserted.get(i);
+            }
+        }
+        check("user row carries streak_days 1", userRow.contains("\"streak_days\":1"));
+        check("user row carries last_streak_date",
+                userRow.contains("\"last_streak_date\":\"2026-12-08\""));
+        m.mergeRemoteUser(u.getUserId(), "LOCAL", "Streak Syncer", u.getPoints(), "", "",
+                "", "", "", Instant.now().plusSeconds(60));
+        check("unknown cloud streak keeps the local one", u.getStreakDays() == 1);
+        m.mergeRemoteUser(u.getUserId(), "LOCAL", "Streak Syncer", u.getPoints(), "", "",
+                "", "3", "2026-12-08", Instant.now().plusSeconds(120));
+        check("newer cloud streak applied (3)", u.getStreakDays() == 3);
+
+        User org = m.registerUser("Poster Org", "ORGANIZER", "pass123");
+        CleanupEvent e = m.createEvent(org.getUserId(), "Poster Sync", "CLEANUP",
+                "2026-12-20", 10, -8.7, 115.2, 25);
+        m.mergeRemoteEvent(e.getEventId(), "Poster Sync", "CLEANUP", "2026-12-20", 10,
+                "NONE", -8.7, 115.2, "25", org.getUserId(), "OPEN",
+                org.getUserId() + "_7.jpg", Instant.now().plusSeconds(60));
+        check("newer cloud poster applied", (org.getUserId() + "_7.jpg").equals(e.getPosterPhoto()));
+        m.mergeRemoteEvent(e.getEventId(), "Poster Sync", "CLEANUP", "2026-12-20", 10,
+                "NONE", -8.7, 115.2, "25", org.getUserId(), "OPEN", "",
+                Instant.now().plusSeconds(120));
+        check("unknown cloud poster keeps the local one",
+                (org.getUserId() + "_7.jpg").equals(e.getPosterPhoto()));
+        m.mergeRemoteEvent(e.getEventId(), "Poster Sync", "CLEANUP", "2026-12-20", 10,
+                "NONE", -8.7, 115.2, "25", org.getUserId(), "OPEN", "NONE",
+                Instant.now().plusSeconds(180));
+        check("cloud NONE removes the poster", e.getPosterPhoto().isEmpty());
+    }
+
+    static void testSubakFieldsSyncSafely() throws Exception {
+        System.out.println("=== offline test: Subak fields sync safely ===");
+        freshData();
+        FileManager fm = new FileManager();
+        BaliEcoManager m = new BaliEcoManager(fm);
+        StubClient stub = new StubClient();
+        stub.reachableFlag = true;
+        stub.subakColumns = true;
+        SyncManager sync = new SyncManager(stub, "data/pending_sync.txt", m, fm);
+        m.setSync(sync);
+        sync.runOneCycle();
+        check("Subak columns detected", sync.hasSubakColumns());
+
+        User org = m.registerUser("Org Tester", "ORGANIZER", "pass123");
+        CleanupEvent e = m.createEvent(org.getUserId(), "Sync Sweep", "CLEANUP",
+                "2026-12-20", 10, -8.7, 115.2, 25);
+        String eventRow = "";
+        for (int i = 0; i < stub.upserted.size(); i++) {
+            if (stub.upserted.get(i).startsWith("events:")) {
+                eventRow = stub.upserted.get(i);
+            }
+        }
+        check("event row carries reward_points 25", eventRow.contains("\"reward_points\":25"));
+        check("event row carries organizer_id", eventRow.contains("\"organizer_id\":\"" + org.getUserId()));
+        check("event row carries status OPEN", eventRow.contains("\"status\":\"OPEN\""));
+
+        String id = e.getEventId();
+        // a newer cloud row that predates the columns: values unknown
+        m.mergeRemoteEvent(id, "Sync Sweep", "CLEANUP", "2026-12-20", 10, "NONE",
+                -8.7, 115.2, "", "", "", Instant.now().plusSeconds(60));
+        check("unknown cloud reward keeps the local 25", e.getRewardPoints() == 25);
+        check("unknown cloud organizer keeps the local organizer",
+                org.getUserId().equals(e.getOrganizerId()));
+        // a newer cloud row with real values
+        m.mergeRemoteEvent(id, "Sync Sweep", "CLEANUP", "2026-12-20", 10, "NONE",
+                -8.7, 115.2, "40", org.getUserId(), "COMPLETED", Instant.now().plusSeconds(120));
+        check("newer cloud reward applied (40)", e.getRewardPoints() == 40);
+        check("cloud COMPLETED applied", e.isCompleted());
+        m.mergeRemoteEvent(id, "Sync Sweep", "CLEANUP", "2026-12-20", 10, "NONE",
+                -8.7, 115.2, "40", org.getUserId(), "OPEN", Instant.now().plusSeconds(180));
+        check("COMPLETED is sticky (an OPEN row never reopens it)", e.isCompleted());
+
+        // avatar: unknown keeps it, NONE clears it, a name sets it
+        User u = m.registerUser("Avatar Tester", "LOCAL", "pass123");
+        u.setAvatarPhoto(u.getUserId() + "_1.jpg");
+        m.mergeRemoteUser(u.getUserId(), "LOCAL", "Avatar Tester", 0, "", "", "",
+                Instant.now().plusSeconds(60));
+        check("unknown cloud avatar keeps the local picture",
+                (u.getUserId() + "_1.jpg").equals(u.getAvatarPhoto()));
+        m.mergeRemoteUser(u.getUserId(), "LOCAL", "Avatar Tester", 0, "", "",
+                u.getUserId() + "_2.jpg", Instant.now().plusSeconds(120));
+        check("newer cloud avatar applied", (u.getUserId() + "_2.jpg").equals(u.getAvatarPhoto()));
+        m.mergeRemoteUser(u.getUserId(), "LOCAL", "Avatar Tester", 0, "", "", "NONE",
+                Instant.now().plusSeconds(180));
+        check("cloud NONE clears the picture", u.getAvatarPhoto().isEmpty());
+        m.mergeRemoteUser("U950", "TOURIST", "Remote Person", 5, "", "", "U950_9.jpg",
+                Instant.now());
+        check("a new remote user arrives with their picture",
+                "U950_9.jpg".equals(m.findUserById("U950").getAvatarPhoto()));
+    }
+
+    // A tiny string list on a plain array (java.util collections are not
+    // allowed in backend/, tests included).
+    static class Bag {
+        private String[] items = new String[8];
+        private int count = 0;
+
+        void add(String value) {
+            if (count == items.length) {
+                String[] bigger = new String[items.length * 2];
+                for (int i = 0; i < count; i++) {
+                    bigger[i] = items[i];
+                }
+                items = bigger;
+            }
+            items[count++] = value;
+        }
+
+        boolean contains(String value) {
+            for (int i = 0; i < count; i++) {
+                if (items[i].equals(value)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        boolean isEmpty() { return count == 0; }
+
+        int size() { return count; }
+
+        String get(int index) { return items[index]; }
+
+        void clear() { count = 0; }
+    }
+
     // ---------------- raw journal helpers ----------------
 
     static String readJournalRaw() {
@@ -407,11 +596,14 @@ public class OfflineSyncTest {
         // returns a List — banned).
         java.io.BufferedReader reader = null;
         try {
-            reader = new java.io.BufferedReader(new java.io.FileReader(path));
-            String line = reader.readLine();
-            while (line != null) {
-                if (!line.trim().isEmpty()
-                        && line.split("\\|", -1).length != 4) {
+            String all = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(path)), java.nio.charset.StandardCharsets.UTF_8);
+            String[] lines = all.split("\n");
+            for (String line : lines) {
+                if (line.trim().isEmpty()) {
+                    continue;
+                }
+                if (line.split("\\|", -1).length != 4) {
                     return false;
                 }
                 line = reader.readLine();

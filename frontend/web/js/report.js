@@ -1,13 +1,16 @@
 // ==================== report.js ====================
-// Phase 5: photo upload, AI verification, and the dirty-spot report.
+// Photo upload, AI verification + AI description, and the dirty-spot report.
 //
-// The pipeline mirrors the C# ReportSheet: file bytes -> POST /api/photo ->
-// GET /api/verifyPhoto -> GET /api/reportDirty. Here it runs in two steps,
-// because the vision call can take ~38 s and its verdict is something the
-// person should actually see before the report leaves their hands:
+// The person has already chosen WHERE on the map (draft pin), so the area
+// is known and shown, never typed. The pipeline:
 //
-//   1. "Check the photo" — uploads the bytes and asks Java for a verdict.
-//   2. "Send report"     — files the report with the stored photo name.
+//   pick photo -> POST /api/photo -> GET /api/verifyPhoto   (rubbish or not)
+//                                 -> GET /api/describePhoto (what you saw)
+//   "Send report" -> GET /api/reportDirty with the stored photo name.
+//
+// verifyPhoto and describePhoto run side by side as soon as the photo is
+// picked, so the person waits once. The AI's description fills the "What
+// you saw" box and stays editable.
 //
 // Thin client rules hold throughout:
 //   * No local judgement of the picture. The verdict's word, colour and
@@ -16,7 +19,7 @@
 //     pick another photo. If they send anyway, /api/reportDirty refuses
 //     with UnverifiedEvidenceException and that message is shown verbatim.
 //   * FALLBACK| means the AI is offline: the report is still allowed and
-//     the person is told so, never left guessing.
+//     the person is told so (and types the description themselves).
 //   * One pipeline at a time: the button is disabled and the status line
 //     says what is happening, so a second click cannot double-submit.
 
@@ -25,13 +28,14 @@
 KOB.reportView = (function () {
 
   // The draft pin + location this report is for (set by map.js).
-  var where = { lat: 0, lng: 0, valid: false };
+  var where = { lat: 0, lng: 0, valid: false, area: "" };
 
   var bytes = null;        // the picked file, as raw bytes
   var previewUrl = "";     // object URL behind the <img> preview (revoked)
   var photoName = "";      // the stored name Java returned for those bytes
-  var checked = false;     // this photo has a verdict from /api/verifyPhoto
   var busy = false;        // one pipeline at a time
+  var run = 0;             // bumps per photo, so a stale answer is ignored
+  var aiText = "";         // the last description the AI wrote
 
   var el = {};
 
@@ -55,13 +59,21 @@ KOB.reportView = (function () {
   function setBusy(on, label) {
     busy = on;
     el.send.disabled = on;
-    if (label) { el.send.textContent = label; }
+    el.send.classList.toggle("is-busy", on);
+    el.send.textContent = KOB.t(label || "Send report");
+  }
+
+  // "KUTA" / "nusa dua" -> "Kuta" / "Nusa Dua"
+  function titleCase(text) {
+    return String(text || "").toLowerCase().replace(/(^|\s)\S/g, function (c) {
+      return c.toUpperCase();
+    });
   }
 
   // The verdict card. kind is "rubbish" / "clean" / "unsure" / "offline".
   function showVerdict(kind, word, detail) {
     el.verdict.className = "verdict verdict--" + kind;
-    el.verdictWord.textContent = word;
+    el.verdictWord.textContent = KOB.t(word);
     el.verdictDetail.textContent = detail;
     el.verdict.hidden = false;
   }
@@ -87,17 +99,17 @@ KOB.reportView = (function () {
     el.copy.hidden = false;
   }
 
+  function setWriting(on) {
+    el.descWrap.classList.toggle("is-writing", on);
+    el.desc.readOnly = on;
+  }
+
   // Java's verdict reply, rendered as one word and one line of context.
   // Nothing is decided here: the branch only chooses how the text looks.
   function readVerdict(reply) {
-    if (KOB.isFallback(reply)) {
-      showVerdict("offline", "AI check unavailable",
-        "The report will be sent anyway, for a human check.");
-      return;
-    }
-    if (!KOB.isOk(reply)) {
-      showVerdict("offline", "AI check skipped",
-        "The report will be sent anyway, for a human check.");
+    if (KOB.isFallback(reply) || !KOB.isOk(reply)) {
+      showVerdict("offline", KOB.isFallback(reply) ? "AI check unavailable" : "AI check skipped",
+        KOB.t("The report will be sent anyway, for a human check."));
       return;
     }
 
@@ -107,19 +119,38 @@ KOB.reportView = (function () {
 
     if (kind === "rubbish") {
       showVerdict("rubbish", "Rubbish seen",
-        detail || "The AI confirmed litter in this photo.");
+        detail || KOB.t("The AI confirmed litter in this photo."));
     } else if (kind === "clean") {
       showVerdict("clean", "No rubbish seen",
         (detail ? detail + " " : "")
-        + "The report will be refused — take a photo of the litter itself.");
+        + KOB.t("The report will be refused — take a photo of the litter itself."));
     } else {
       showVerdict("unsure", "The AI could not tell",
-        (detail || "It was not sure.")
-        + " The report will be sent for a human check.");
+        (detail ? detail + " " : "")
+        + KOB.t("The report will be sent for a human check."));
     }
   }
 
-  // ---------- stage 0: pick the photo ----------
+  // The AI's description goes into the box unless the person has already
+  // written something of their own there.
+  function readDescription(reply) {
+    if (KOB.isOk(reply)) {
+      var text = KOB.apiMessage(reply).trim();
+      var current = el.desc.value.trim();
+      if (text !== "" && (current === "" || current === aiText)) {
+        el.desc.value = text.slice(0, 200);
+        aiText = el.desc.value;
+        el.aiTag.hidden = false;
+        el.descWrap.classList.remove("is-filled");
+        void el.descWrap.offsetWidth;   // restart the highlight animation
+        el.descWrap.classList.add("is-filled");
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // ---------- pick the photo: everything starts here ----------
 
   // Reading the file's bytes is the browser's job; judging the picture is
   // Java's. A file Java would refuse is caught before it is sent.
@@ -130,7 +161,6 @@ KOB.reportView = (function () {
     hideVerdict();
     bytes = null;
     photoName = "";
-    checked = false;
 
     var name = (file.name || "").toLowerCase();
     var wrongType = file.type !== "image/jpeg" && file.type !== "image/png"
@@ -138,16 +168,13 @@ KOB.reportView = (function () {
     if (wrongType) {
       clearPreview();
       el.photoName.hidden = true;
-      el.send.textContent = "Send report";
-      showError("Only .jpg and .png photos can be sent (Java checks the file, "
-        + "not the name, so anything else is refused).");
+      showError(KOB.t("Only .jpg and .png photos can be sent (Java checks the file, not the name, so anything else is refused)."));
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
       clearPreview();
       el.photoName.hidden = true;
-      el.send.textContent = "Send report";
-      showError("That photo is larger than 5 MB — please take or pick a smaller one.");
+      showError(KOB.t("That photo is larger than 5 MB — please take or pick a smaller one."));
       return;
     }
 
@@ -157,68 +184,78 @@ KOB.reportView = (function () {
       showPreview(file);
       el.photoName.textContent = file.name;
       el.photoName.hidden = false;
-      // The photo has no verdict yet, so the primary action becomes the
-      // check — the person never files a photo they have not seen judged.
-      el.send.textContent = "Check the photo";
-      setStatus("Photo ready. Check it before sending.");
+      analyse();
     };
     reader.onerror = function () {
       bytes = null;
-      checked = false;
       clearPreview();
       el.photoName.hidden = true;
-      el.send.textContent = "Send report";
-      showError("That file could not be read — try picking it again.");
+      showError(KOB.t("That file could not be read — try picking it again."));
     };
     reader.readAsArrayBuffer(file);
   }
 
-  // ---------- stage 1: upload + AI verdict ----------
-
-  function checkPhoto() {
+  // Upload once, then ask for the verdict and the description together.
+  function analyse() {
+    var mine = ++run;
     clearError();
     hideVerdict();
     setBusy(true, "Checking the photo…");
-    setStatus("The AI is looking at the photo — this can take up to half a minute.");
+    setWriting(true);
+    setStatus(KOB.t("The AI is checking the photo and writing a description — this can take up to half a minute."));
 
     KOB.api.uploadPhoto(KOB.session.token, bytes).then(function (uploadReply) {
+      if (mine !== run) { return; }
       if (!KOB.isOk(uploadReply)) {
-        setBusy(false, "Check the photo");
+        setBusy(false);
+        setWriting(false);
         setStatus("");
         showError(KOB.errorMessage(uploadReply));
-        return null;
+        return;
       }
       photoName = KOB.fields(uploadReply)[1] || "";
-      return KOB.api.verifyPhoto(KOB.session.token, photoName);
-    }).then(function (verdictReply) {
-      if (verdictReply === null) { return; }   // the upload failed; already shown
-
-      checked = true;
-      setBusy(false, "Send report");
-      readVerdict(verdictReply);
-      setStatus("Send the report when you are ready.");
+      var lang = KOB.i18n.lang();
+      return Promise.all([
+        KOB.api.verifyPhoto(KOB.session.token, photoName),
+        KOB.api.describePhoto(KOB.session.token, photoName, lang)
+      ]).then(function (replies) {
+        if (mine !== run) { return; }
+        setBusy(false);
+        setWriting(false);
+        readVerdict(replies[0]);
+        var described = readDescription(replies[1]);
+        if (described) {
+          setStatus(KOB.t("Check the description, then send the report."));
+        } else {
+          setStatus(KOB.t("The AI could not describe this photo — please type what you saw."));
+          el.desc.focus();
+        }
+      });
     });
   }
 
-  // ---------- stage 2: file the report ----------
+  // ---------- file the report ----------
 
-  function fileReport() {
-    var area = el.area.value.trim();
+  function send() {
+    if (busy) { return; }
+    clearError();
     var desc = el.desc.value.trim();
-    if (area === "" || desc === "") {
-      showError("Area and a short description are both required.");
+    if (desc === "") {
+      showError(KOB.t("Please add a photo or a short description of what you saw."));
+      el.desc.focus();
       return;
     }
+    var area = where.area || KOB.t("Bali");
 
     var point = where.valid ? { lat: where.lat, lng: where.lng } : null;
     setBusy(true, "Sending the report…");
-    setStatus("Sending the report to the map…");
+    setStatus(KOB.t("Sending the report to the map…"));
 
     // photoName is empty when no photo was added: Java accepts a report
-    // without evidence, exactly as the C# client allows.
+    // without evidence.
     KOB.api.reportDirty(KOB.session.token, area, desc, photoName, point)
       .then(function (reportReply) {
-        setBusy(false, "Send report");
+        setBusy(false);
         if (!KOB.isOk(reportReply)) {
           // The backend owns the rule (a clean verdict is refused here, not
           // in this file); its message is shown word for word.
@@ -238,47 +275,43 @@ KOB.reportView = (function () {
       });
   }
 
-  // One button, two stages. With no photo there is nothing to check, so the
-  // report goes straight out — same as the C# flow.
-  function send() {
-    if (busy) { return; }
-    clearError();
-    if (bytes && !checked) { checkPhoto(); return; }
-    fileReport();
-  }
-
   // ---------- open / close ----------
 
   function open(point, suggestedArea) {
     where = point && isFinite(point.lat) && isFinite(point.lng)
-      ? { lat: point.lat, lng: point.lng, valid: true }
-      : { lat: 0, lng: 0, valid: false };
+      ? { lat: point.lat, lng: point.lng, valid: true, area: titleCase(suggestedArea) }
+      : { lat: 0, lng: 0, valid: false, area: titleCase(suggestedArea) };
 
+    el.area.textContent = where.area || KOB.t("Bali");
     el.where.textContent = where.valid
-      ? "Pin at " + where.lat.toFixed(5) + ", " + where.lng.toFixed(5) + " · draft pin"
-      : "No pin yet — tap the map first.";
+      ? where.lat.toFixed(5) + ", " + where.lng.toFixed(5) + " · " + KOB.t("draft pin")
+      : KOB.t("No pin yet — tap the map first.");
 
     // A brand-new form every time; a half-finished report never leaks into
     // the next one.
+    run++;
     bytes = null;
     photoName = "";
-    checked = false;
-    busy = false;
+    aiText = "";
     el.file.value = "";
     clearPreview();
     el.photoName.hidden = true;
-    el.area.value = suggestedArea || "";
     el.desc.value = "";
+    el.aiTag.hidden = true;
+    el.descWrap.classList.remove("is-filled");
+    setWriting(false);
     hideVerdict();
     clearError();
     setStatus("");
-    el.send.disabled = false;
-    el.send.textContent = "Send report";
+    setBusy(false);
 
+    if (KOB.aiView && KOB.aiView.close) { KOB.aiView.close(); }
     el.sheet.hidden = false;
   }
 
   function close() {
+    run++;
+    busy = false;
     el.sheet.hidden = true;
   }
 
@@ -288,12 +321,14 @@ KOB.reportView = (function () {
     el = {
       sheet: document.getElementById("report-sheet"),
       where: document.getElementById("report-where"),
+      area: document.getElementById("report-area"),
       file: document.getElementById("report-file"),
       preview: document.getElementById("photo-preview"),
       copy: document.getElementById("photo-copy"),
       photoName: document.getElementById("photo-name"),
-      area: document.getElementById("report-area"),
       desc: document.getElementById("report-desc"),
+      descWrap: document.getElementById("desc-wrap"),
+      aiTag: document.getElementById("desc-ai-tag"),
       verdict: document.getElementById("report-verdict"),
       verdictWord: document.getElementById("verdict-word"),
       verdictDetail: document.getElementById("verdict-detail"),
@@ -308,13 +343,12 @@ KOB.reportView = (function () {
 
     el.send.addEventListener("click", send);
 
-    document.getElementById("report-close").addEventListener("click", close);
-
-    // The sheet is a form in spirit; Enter in the area field should go to
-    // the next control, not submit half-way through the flow.
-    el.area.addEventListener("keydown", function (e) {
-      if (e.key === "Enter") { e.preventDefault(); el.desc.focus(); }
+    // Once the person edits the AI text, it is theirs.
+    el.desc.addEventListener("input", function () {
+      if (el.desc.value.trim() !== aiText) { el.aiTag.hidden = true; }
     });
+
+    document.getElementById("report-close").addEventListener("click", close);
   }
 
   document.addEventListener("DOMContentLoaded", collect);

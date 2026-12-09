@@ -25,6 +25,17 @@ public class SyncManager {
     private final BaliEcoManager manager;
     private final FileManager fileManager;
     private volatile boolean online = false;
+    // Whether the cloud tables have the Subak columns (users.avatar_photo,
+    // events.reward_points / organizer_id / status). Probed while online
+    // until they appear, so running docs/supabase/migration-subak.sql
+    // takes effect without restarting the app.
+    private volatile boolean subakColumns = false;
+    private boolean warnedNoSubakColumns = false;
+    // Second part of the same migration: users.streak_days /
+    // last_streak_date and events.poster_photo. Only used once the Subak
+    // columns exist too, so the column positions in a pulled row are fixed.
+    private volatile boolean streakColumns = false;
+    private boolean warnedNoStreakColumns = false;
     private Thread heartbeatThread;
     private long periodMs = DEFAULT_PERIOD_MS;
 
@@ -68,6 +79,61 @@ public class SyncManager {
 
     public boolean isOnline() {
         return isEnabled() && online;
+    }
+
+    // Read by BaliEcoManager's row builders (send the Subak fields or not).
+    public boolean hasSubakColumns() {
+        return isEnabled() && subakColumns;
+    }
+
+    public boolean hasStreakColumns() {
+        return isEnabled() && subakColumns && streakColumns;
+    }
+
+    private void probeStreakColumns() {
+        if (streakColumns || !subakColumns) {
+            return;
+        }
+        try {
+            boolean found = client.hasColumn("users", "streak_days,last_streak_date")
+                    && client.hasColumn("events", "poster_photo");
+            if (found) {
+                streakColumns = true;
+                System.out.println("[Sync] Cloud has the streak and poster columns:"
+                        + " streaks and event posters now sync.");
+            } else if (!warnedNoStreakColumns) {
+                warnedNoStreakColumns = true;
+                System.out.println("[Sync] Cloud tables lack the streak/poster columns -"
+                        + " streaks and event posters stay on this machine until"
+                        + " docs/supabase/migration-subak.sql is run (again) in Supabase.");
+            }
+        } catch (SupabaseUnavailableException e) {
+            // offline or HTTP trouble: try again next cycle
+        }
+    }
+
+    // One probe per cycle until the columns exist. Network trouble leaves
+    // the flag as it was; a definite "no" prints one console hint.
+    private void probeSubakColumns() {
+        if (subakColumns) {
+            return;
+        }
+        try {
+            boolean found = client.hasColumn("users", "avatar_photo")
+                    && client.hasColumn("events", "reward_points,organizer_id,status");
+            if (found) {
+                subakColumns = true;
+                System.out.println("[Sync] Cloud has the Subak columns: profile pictures"
+                        + " and event points now sync.");
+            } else if (!warnedNoSubakColumns) {
+                warnedNoSubakColumns = true;
+                System.out.println("[Sync] Cloud tables lack the Subak columns - profile"
+                        + " pictures and event points/status stay on this machine until"
+                        + " docs/supabase/migration-subak.sql is run in Supabase.");
+            }
+        } catch (SupabaseUnavailableException e) {
+            // offline or HTTP trouble: try again next cycle
+        }
     }
 
     // Pending change count, for /api/syncStatus and the offline banner.
@@ -149,6 +215,8 @@ public class SyncManager {
         if (!online) {
             return;
         }
+        probeSubakColumns();
+        probeStreakColumns();
         flushJournal();
         pullRemote();
     }
@@ -232,7 +300,9 @@ public class SyncManager {
         String[][] rows;
         try {
             rows = client.select("users",
-                    "user_id,role,name,points,password_salt,password_hash,updated_at",
+                    "user_id,role,name,points,password_salt,password_hash,updated_at"
+                            + (subakColumns ? ",avatar_photo" : "")
+                            + (hasStreakColumns() ? ",streak_days,last_streak_date" : ""),
                     "order=updated_at.asc");
         } catch (SupabaseUnavailableException e) {
             return;
@@ -244,8 +314,11 @@ public class SyncManager {
                         + rows[r][0] + " (bad updated_at '" + rows[r][6] + "')");
                 continue;
             }
+            String avatar = rows[r].length > 7 ? rows[r][7] : "";
+            boolean streak = rows[r].length > 9;
             manager.mergeRemoteUser(rows[r][0], rows[r][1], rows[r][2],
-                    parseIntSafe(rows[r][3]), rows[r][4], rows[r][5], at);
+                    parseIntSafe(rows[r][3]), rows[r][4], rows[r][5], avatar,
+                    streak ? rows[r][8] : "", streak ? rows[r][9] : "", at);
         }
     }
 
@@ -277,7 +350,9 @@ public class SyncManager {
         try {
             rows = client.select("events",
                     "event_id,title,category,event_date,max_capacity,"
-                            + "participants,lat,lng,updated_at",
+                            + "participants,lat,lng,updated_at"
+                            + (subakColumns ? ",reward_points,organizer_id,status" : "")
+                            + (hasStreakColumns() ? ",poster_photo" : ""),
                     "order=updated_at.asc");
         } catch (SupabaseUnavailableException e) {
             return;
@@ -289,9 +364,13 @@ public class SyncManager {
                         + rows[r][0] + " (bad updated_at '" + rows[r][8] + "')");
                 continue;
             }
+            boolean extra = rows[r].length > 11;
             manager.mergeRemoteEvent(rows[r][0], rows[r][1], rows[r][2], rows[r][3],
                     parseIntSafe(rows[r][4]), rows[r][5],
-                    parseDoubleSafe(rows[r][6]), parseDoubleSafe(rows[r][7]), at);
+                    parseDoubleSafe(rows[r][6]), parseDoubleSafe(rows[r][7]),
+                    extra ? rows[r][9] : "", extra ? rows[r][10] : "",
+                    extra ? rows[r][11] : "",
+                    rows[r].length > 12 ? rows[r][12] : "", at);
         }
     }
 

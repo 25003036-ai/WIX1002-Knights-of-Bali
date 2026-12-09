@@ -36,6 +36,23 @@ journal syncs up when the network returns).
    a sync heartbeat status; with no keys the app runs exactly as
    before — Supabase is fully optional.
 
+## Already have a project? Add the Subak columns (once)
+
+Projects created before 8 Dec 2026 lack the columns for profile pictures
+and event points / organizer / completed status. In the Supabase
+dashboard open **SQL Editor → New query**, paste the whole of
+`docs/supabase/migration-subak.sql`, click **Run**. The running app picks
+the columns up within a few seconds (the console prints
+`[Sync] Cloud has the Subak columns`). Until then everything else syncs
+and those fields simply stay on each machine.
+
+The same file also adds the **streak and poster columns**
+(`users.streak_days`, `users.last_streak_date`, `events.poster_photo`).
+If you ran an older copy of the migration, run the current file once
+more: it only adds what is missing. The console then prints
+`[Sync] Cloud has the streak and poster columns`. Favorite events are
+never synced; they stay in `data/favorites.txt` on each computer.
+
 ## How sync works (for evaluators)
 
 - **Offline**: the app keeps writing `data/*.txt` through FileManager,
@@ -45,17 +62,19 @@ journal syncs up when the network returns).
   stays empty.
 - **Reconnect**: within one heartbeat (~5 s) the journal is replayed to
   Supabase, then remote changes are pulled back into the local files.
-- **Conflicts**: last-write-wins by the row's `updated_at` timestamp,
-  with one exception — a spot marked `CLEANED` never goes back to
-  `PENDING` (a cleaned beach stays cleaned).
+- **Conflicts**: last-write-wins by the row's `updated_at` timestamp
+  (every local change stamps its row with the current time), with two
+  exceptions — a spot marked `CLEANED` never goes back to `PENDING`, and an
+  event marked `COMPLETED` never reopens.
 - **Photos**: stored in the Supabase `photos` bucket when online; kept
   in `data/photos/` when offline and uploaded on reconnect.
 
 ## Turning it off
 
-Delete the two `SUPABASE_*` lines from `config.txt` (or the whole file's
-Supabase section). The app degrades to the plain file-based behaviour
-with zero code changes.
+Add an empty `SUPABASE_URL=` line to `config.txt`. The app degrades to the
+plain file-based behaviour with zero code changes. (A `config.txt` with
+no `SUPABASE_URL` line at all — e.g. one holding only the ILMU `API_KEY` —
+uses the team project from `config.example.txt`.)
 
 ## Other devices (no setup needed)
 

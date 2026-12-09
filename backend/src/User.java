@@ -20,6 +20,20 @@ public abstract class User {
     private String passwordSalt;
     private String passwordHash;
 
+    // Profile picture: the file name of a photo in data/photos/ (uploaded
+    // through POST /api/photo), or "" for the default pixel avatar.
+    private String avatarPhoto;
+
+    // Daily streak (fields 9-10): how many days in a row this user has
+    // logged trash, and the last such day as "yyyy-MM-dd" ("" = never).
+    // The manager passes today's date in, so this class never reads a clock.
+    private int streakDays;
+    private String lastStreakDate;
+
+    // Points earned on a streak day are multiplied by the streak length,
+    // up to this cap (day 5 and beyond = x5).
+    public static final int MAX_STREAK_MULTIPLIER = 5;
+
     // Parameterised constructor with the "this" keyword (WIX1002 Ch.8).
     // Level is derived immediately from the starting points. Used by the
     // four subclasses and by registration: a brand-new user has no stored
@@ -31,6 +45,9 @@ public abstract class User {
         this.level = (points / 100) + 1;  // integer division: 250 points -> level 3
         this.passwordSalt = "";
         this.passwordHash = "";
+        this.avatarPhoto = "";
+        this.streakDays = 0;
+        this.lastStreakDate = "";
     }
 
     // Overloaded constructor (WIX1002 Ch.8: constructor overloading) so
@@ -58,6 +75,83 @@ public abstract class User {
     public void setPasswordCredentials(String passwordSalt, String passwordHash) {
         this.passwordSalt = passwordSalt == null ? "" : passwordSalt;
         this.passwordHash = passwordHash == null ? "" : passwordHash;
+    }
+
+    // ---- Profile picture ----
+    // null is normalised to "" and '|' or line breaks are refused, so the
+    // value can never corrupt the pipe-delimited users.txt line.
+    public String getAvatarPhoto() { return avatarPhoto; }
+
+    public void setAvatarPhoto(String avatarPhoto) {
+        String value = avatarPhoto == null ? "" : avatarPhoto.trim();
+        if (value.indexOf('|') >= 0 || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
+            value = "";
+        }
+        this.avatarPhoto = value;
+    }
+
+    // ---- Daily streak ----
+    public int getStreakDays() { return streakDays; }
+    public String getLastStreakDate() { return lastStreakDate; }
+
+    // Stores a saved or synced streak. A negative count becomes 0 and a
+    // date that is not yyyy-MM-dd becomes "" so users.txt stays clean.
+    public void setStreak(int days, String lastDate) {
+        String date = lastDate == null ? "" : lastDate.trim();
+        if (!isIsoDate(date)) {
+            date = "";
+        }
+        this.streakDays = date.isEmpty() ? 0 : Math.max(0, days);
+        this.lastStreakDate = date;
+    }
+
+    // Streak as seen today: still alive when the last trash day was today
+    // or yesterday, otherwise broken (0).
+    public int getCurrentStreak(String today, String yesterday) {
+        if (lastStreakDate.equals(today) || lastStreakDate.equals(yesterday)) {
+            return streakDays;
+        }
+        return 0;
+    }
+
+    public boolean isStreakLitOn(String today) {
+        return lastStreakDate.equals(today) && streakDays > 0;
+    }
+
+    // Multiplier for points earned today: the streak length (capped) once
+    // today's fire is lit by a trash log, otherwise x1.
+    public int getPointsMultiplier(String today) {
+        if (!isStreakLitOn(today)) {
+            return 1;
+        }
+        return Math.min(streakDays, MAX_STREAK_MULTIPLIER);
+    }
+
+    // Called on every trash log. The first log of a day lights that day's
+    // fire: +1 if yesterday was lit, otherwise the streak restarts at 1.
+    // Later logs on the same day change nothing.
+    public void lightStreak(String today, String yesterday) {
+        if (lastStreakDate.equals(today)) {
+            return;
+        }
+        if (lastStreakDate.equals(yesterday)) {
+            streakDays = streakDays + 1;
+        } else {
+            streakDays = 1;
+        }
+        lastStreakDate = today;
+    }
+
+    private static boolean isIsoDate(String text) {
+        if (text.length() != 10 || text.charAt(4) != '-' || text.charAt(7) != '-') {
+            return false;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            if (i != 4 && i != 7 && !Character.isDigit(text.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public String getPasswordSalt() { return passwordSalt; }
@@ -98,6 +192,48 @@ public abstract class User {
         }
     }
 
+    // ---- Tiers (Subak redesign) ----
+    // Five Bali-themed tiers decided from the level, so every frontend
+    // shows the same tier without computing it. Each tier has a planned
+    // partner reward (real partners not yet confirmed).
+    //   1 Canang       Lv 1-2   digital volunteer certificate
+    //   2 Penjor       Lv 3-4   priority sign-up for full events
+    //   3 Subak        Lv 5-7   partner cafe and merch discount
+    //   4 Barong       Lv 8-10  free entry to a partner cultural site
+    //   5 Naga Basuki  Lv 11+   invited to host events, public recognition
+    public static final String[] TIER_NAMES =
+            {"Canang", "Penjor", "Subak", "Barong", "Naga Basuki"};
+    public static final int[] TIER_MIN_LEVEL = {1, 3, 5, 8, 11};
+    public static final String[] TIER_MEANINGS = {
+        "The daily palm-leaf offering - every clean-up starts with a small gift",
+        "The bamboo pole raised for Galungan - you stand out in your village",
+        "The rice-terrace water co-op - you keep the island working together",
+        "The protector spirit of the barong dance - you guard the island",
+        "The dragon guardian of Besakih - the island's highest protector"
+    };
+    public static final String[] TIER_REWARDS = {
+        "Digital volunteer certificate",
+        "Priority sign-up for full events",
+        "Partner cafe and merch discount",
+        "Free entry to a partner cultural site",
+        "Invited to host events and public recognition"
+    };
+
+    // 1-based tier number for a level (static so the leaderboard and the
+    // tier list use the exact same rule).
+    public static int tierForLevel(int level) {
+        int tier = 1;
+        for (int i = 0; i < TIER_MIN_LEVEL.length; i++) {
+            if (level >= TIER_MIN_LEVEL[i]) {
+                tier = i + 1;
+            }
+        }
+        return tier;
+    }
+
+    public int getTierNumber() { return tierForLevel(level); }
+    public String getTierName() { return TIER_NAMES[getTierNumber() - 1]; }
+
     // Permission checks. Default is "no" for ordinary users;
     // Organizer / GovEmployee override these in their subclasses.
     public boolean canCreateEvent() { return false; }
@@ -115,9 +251,14 @@ public abstract class User {
     // lines still load, and a user without a password writes two empty
     // trailing fields (""|"") rather than a shorter line, so Member 2's
     // split("\\|", -1) parser can always rely on the width.
+    // Field 8 (avatar photo file name, "" for none) was added for the
+    // profile picture; 5- and 7-field lines from older files still load.
+    // Fields 9-10 (streak days, last streak date) were added for the daily
+    // streak; 8-field lines load with no streak.
     public String toFileString() {
         return getRole() + "|" + userId + "|" + name + "|" + points + "|" + level
-                + "|" + passwordSalt + "|" + passwordHash;
+                + "|" + passwordSalt + "|" + passwordHash + "|" + avatarPhoto
+                + "|" + streakDays + "|" + lastStreakDate;
     }
 
     // Sync layer timestamp: when this row was last changed (cloud copy's

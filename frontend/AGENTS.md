@@ -1,31 +1,57 @@
-# Frontend Agent Instructions (C# Desktop GUI — Knights of Bali)
+# Frontend Agent Instructions (Web App — Knights of Bali / Subak)
 
-Applies to all files under `frontend/`.
+Applies to all files under `frontend/`. The C# desktop GUI was removed on
+2026-12-08; `frontend/web/` is the only frontend.
 
 ## 1. Core Architecture Rules (Thin Client)
-- **Framework:** C# Windows Forms or WPF desktop application.
-- **Zero Business Logic in C#:** NEVER compute points, levels, badges, event capacity checks, or read/write `data/*.txt` directly in C#. Every action must call Java's `http://localhost:8080` server through a single shared `ApiClient.cs` (`System.Net.Http.HttpClient`).
-- **Role-Based UI + Backend Enforcement:** Show role-specific controls (`Add Bin Spot` & `Upload Proof & Mark Cleaned` for `GOV`; `Create Campaign / Event` for `ORGANIZER`), AND always handle Java `ERROR|...` replies gracefully via `MessageBox.Show(...)` so custom exceptions can be demonstrated live.
-- **Offline / Server-Down Resilience:** If Java is not running, `ApiClient.cs` must catch the exception and return `ERROR|Cannot connect to Java Backend. Please start Main.java first!` without crashing the UI.
+- **Stack:** plain HTML + CSS + vanilla JavaScript in `frontend/web/`, served by
+  Java's `StaticServer` at `http://localhost:8080/`. No build step, no npm.
+  Leaflet is vendored in `assets/leaflet/`.
+- **Zero Business Logic:** NEVER compute points, levels, badges, tiers, event
+  capacity or permissions in JS. Every action calls Java through the single
+  shared `js/api.js` (`KOB.api.*`), one method per endpoint in `API_CONTRACT.md`.
+- **Storage:** `localStorage` holds only the session token, the cached profile
+  and the chosen interface language. Everything else lives in Java (favorite
+  events too: `data/favorites.txt`).
+- **Service worker exception:** `sw.js` may keep the app shell and the last
+  replies of the read-only endpoints (events, leaderboard, spots, tiers, me,
+  favorites, pendingCount, photo) in Cache Storage, so the installed app
+  opens offline. It is a read-only copy marked `X-KOB-Offline: 1`; it never
+  queues or replays state-changing calls, and logout clears it
+  (`KOB.pwa.clearData()`). Bump `VERSION` in `sw.js` when the shell file
+  list changes.
+- **Role-Based UI + Backend Enforcement:** show role-specific controls (Add bin
+  and Mark cleaned for `GOV`; Add event for `ORGANIZER`) AND always show Java's
+  `ERROR|...` message cleanly so custom exceptions can be demonstrated live.
+- **Offline resilience:** if Java is down, `api.js` resolves to
+  `ERROR|Cannot connect to Java Backend. Please start Main.java first!`; pages
+  show it without crashing.
 
-## 2. Required Screens (phone-style app; Map to `API_CONTRACT.md`)
-1. **Welcome -> Sign in / Create account:** User ID login (`/api/login`), Name + Role registration (`/api/register`). A saved ID in `%LOCALAPPDATA%\KnightsOfBali\session.txt` auto-logs in on the next launch; logging out clears it.
-2. **Map (primary screen):** `WebView2` showing the bundled `web/map.html` (Leaflet + OpenStreetMap). Pins from `/api/spots` every 5 s, event pins from `/api/events`, GOV pending banner from `/api/pendingCount`. Camera reporting uploads through `POST /api/photo` then `/api/reportDirty`; GOV marks cleaned with `/api/cleanSpot`; cleaned pins move to "Recently cleaned".
-3. **Events:** Events grid with seats (`12/20`), Join (`/api/joinEvent`), Show on map, Organizer-only Create Event with a location (`/api/createEvent`), Trash Type + Weight logger (`/api/logTrash`).
-4. **Eco profile:** Profile card (Name, Role, Points, Level, `ProgressBar` for `points % 100`, Badge), leaderboard (`/api/leaderboard`), Organizer impact report (`/api/report`).
-5. **AI Waste Sorting Assistant:** Waste item input, Ask AI button (`/api/askAI`), multiline `RichTextBox` showing sorting instructions or `FALLBACK|...` guidance.
-6. **Me / Profile:** identity from Java, auto-login state, Switch account and Log out.
+## 2. Screens
+Welcome / Sign in / Create account, Map (island view + Leaflet detail map,
+regency sidebar with the Trash/Bins switch, report with photo + AI
+description, AI waste sorter), Events (poster tickets, details dialog,
+favorites), Profile (profile picture, daily streak, tier badge),
+Leaderboard (podium). The top bar holds the avatar menu and language picker on the
+left, the tabs, and the Subak logo at the right edge.
 
-Pages live in `Pages`-style UserControls (`WelcomePage.cs`, `SignInPage.cs`, `RegisterPage.cs`, `MapPage.cs`, `EventsPage.cs`, `EcoPage.cs`, `AiPage.cs`, `ProfilePage.cs`) hosted by `AppShell.cs`, with `NavBar.cs` at the bottom. Allowed packages: `Microsoft.Web.WebView2`, `AForge.Video.DirectShow` (plus `AForge.Video`). Do not add more without asking.
+## 3. Languages
+All interface text goes through `js/i18n.js`. The English text is the key:
+static text and placeholder/aria-label/title/alt values are translated
+automatically, built sentences use `KOB.t("{n} pts", { n: 5 })`, and user
+content sits inside `translate="no"`. Supported: English (`en`), Bahasa
+Melayu (`ms`), 中文 (`zh`), தமிழ் (`ta`). Add every new English string with
+its ms/zh/ta translations to `js/i18n-strings.js`. Java error messages stay
+in English.
 
-## 3. Query Encoding & Parsing
-- Always URL-encode user input with `Uri.EscapeDataString(...)` (especially Windows photo file paths and item descriptions).
-- Parse responses by checking `StartsWith("OK|")`, `StartsWith("FALLBACK|")`, or `StartsWith("ERROR|")`, then splitting on `|`.
+## 4. Query Encoding & Parsing
+- URL-encode every value with `encodeURIComponent` (done inside `api.js`).
+- Parse replies with `KOB.isOk`, `KOB.isFallback`, `KOB.errorMessage`, `KOB.lines`.
 
-## 4. Verification Commands (Windows PowerShell)
-1. **Build C# project:**
-   `dotnet build frontend/KnightsOfBaliUI/`   (the project file lives in the `KnightsOfBaliUI` subfolder)
-2. **Integration checklist before PR:**
-   - Start Java backend (`Main.java`), launch C# GUI, verify all 5 screens render live data.
-   - Stop Java backend, click a button, verify friendly `MessageBox` appears (no crash).
-   - Trigger invalid actions (e.g., negative weight, blank photo) and confirm Java's `ERROR|...` message displays cleanly.
+## 5. Verification
+1. Start the backend (`java -cp backend/out Main`), open `http://localhost:8080/`,
+   and check every screen with live data in all four languages.
+2. Stop the backend, click a button, confirm the friendly offline message.
+3. Trigger invalid actions (negative weight, missing photo) and confirm Java's
+   `ERROR|...` message displays cleanly.
+4. Check phone (< 600px), tablet and desktop widths.

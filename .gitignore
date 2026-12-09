@@ -20,3 +20,11 @@ frontend/**/obj/
 # OS / IDE clutter
 .DS_Store
 Thumbs.db
+# Root build outputs (IntelliJ "out/", test builds)
+/out/
+build-test/
+build/
+
+# IntelliJ project files (per-machine, not part of the app)
+.idea/
+*.iml

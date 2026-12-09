@@ -3,10 +3,6 @@
  WIX1002 FOP Hackathon - Track 4: Environment & Sustainability
 ========================================================================
 
-(For the main project README, build steps for the Java backend, the web
-app, and the Supabase cloud sync setup, see README.md in this folder.
-This file documents the C# Windows Forms client specifically.)
-
 WHAT THIS IS
 ------------
 Subak is a browser app (frontend/web/: HTML, CSS and plain JavaScript) that

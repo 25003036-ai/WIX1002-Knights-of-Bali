@@ -10,49 +10,9 @@ import java.time.Instant;
 //
 // Covers the sync plan's Task 5 (journal flush, offline queue, heartbeat)
 // and Task 6 (last-write-wins merge, sticky CLEANED, bad-timestamp skip).
-// WIX1002 constraint: NO Collections Framework — the stub's recorded
-// calls use plain arrays + counts with doubling growth.
 public class OfflineSyncTest {
     private static int pass = 0;
     private static int fail = 0;
-
-    // Plain growable String array (no List).
-    static final class Log {
-        String[] items = new String[8];
-        int count = 0;
-
-        void add(String item) {
-            if (count == items.length) {
-                String[] bigger = new String[items.length * 2];
-                for (int i = 0; i < count; i++) {
-                    bigger[i] = items[i];
-                }
-                items = bigger;
-            }
-            items[count] = item;
-            count++;
-        }
-
-        boolean contains(String item) {
-            for (int i = 0; i < count; i++) {
-                if (items[i].equals(item)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        boolean isEmpty() {
-            return count == 0;
-        }
-
-        void clear() {
-            for (int i = 0; i < count; i++) {
-                items[i] = null;
-            }
-            count = 0;
-        }
-    }
 
     // A fake SupabaseClient: upserts succeed except for ids listed in
     // failFor; select() returns programmed rows.
@@ -592,9 +552,6 @@ public class OfflineSyncTest {
     }
 
     static boolean allLinesHaveFourFields(String path) {
-        // Line-by-line BufferedReader instead of Files.readAllLines (which
-        // returns a List — banned).
-        java.io.BufferedReader reader = null;
         try {
             String all = new String(java.nio.file.Files.readAllBytes(
                     java.nio.file.Paths.get(path)), java.nio.charset.StandardCharsets.UTF_8);
@@ -606,15 +563,10 @@ public class OfflineSyncTest {
                 if (line.split("\\|", -1).length != 4) {
                     return false;
                 }
-                line = reader.readLine();
             }
             return true;
         } catch (Exception e) {
             return false;
-        } finally {
-            if (reader != null) {
-                try { reader.close(); } catch (Exception ignored) { }
-            }
         }
     }
 }

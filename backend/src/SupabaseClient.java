@@ -414,7 +414,7 @@ public class SupabaseClient {
                 i++;                                  // '{'
                 JsonObject map = new JsonObject();
                 skipWhitespace();
-                if (peek() == '}') { i++; return obj; }
+                if (peek() == '}') { i++; return map; }
                 while (true) {
                     skipWhitespace();
                     String key = parseString();
@@ -423,11 +423,11 @@ public class SupabaseClient {
                         throw error("expected ':'");
                     }
                     i++;
-                    obj.put(key, parseValue());
+                    map.put(key, parseValue());
                     skipWhitespace();
                     char c = peek();
                     if (c == ',') { i++; continue; }
-                    if (c == '}') { i++; return obj; }
+                    if (c == '}') { i++; return map; }
                     throw error("expected ',' or '}'");
                 }
             }
@@ -436,13 +436,13 @@ public class SupabaseClient {
                 i++;                                  // '['
                 JsonArray list = new JsonArray();
                 skipWhitespace();
-                if (peek() == ']') { i++; return arr; }
+                if (peek() == ']') { i++; return list; }
                 while (true) {
-                    arr.add(parseValue());
+                    list.add(parseValue());
                     skipWhitespace();
                     char c = peek();
                     if (c == ',') { i++; continue; }
-                    if (c == ']') { i++; return arr; }
+                    if (c == ']') { i++; return list; }
                     throw error("expected ',' or ']'");
                 }
             }

@@ -5,7 +5,7 @@ Greetings, my liege! We are the **Knights of Bali** — four warriors from WIX10
 One app, two faces, one shared island:
 
 - **Java backend** — all models, business rules and file persistence (plain arrays + `data/*.txt`, WIX1002 style), plus an HTTP API and a cloud sync layer
-- **Frontends** — a responsive web app (served by the backend itself) and a C# WinForms phone-style client; both are thin clients with zero business logic
+- **Frontend** — a responsive web app (served by the backend itself at `http://localhost:8080/`); a thin client with zero business logic
 
 Our app is **Subak**, named after Bali's cooperative rice-terrace water system: people working together to keep the island clean. Photograph a dirty spot and it appears on the island map, join a clean-up event, earn the points the organizer set, and rise through five Balinese tiers (Canang, Penjor, Subak, Barong, Naga Basuki).
 
@@ -51,7 +51,6 @@ Every device running this repo shares one cloud database: a spot that the govern
 ```
 backend/            Java sources (one class per file, WIX1002 style)
 frontend/web/       responsive web client (served by the backend at /)
-frontend/KnightsOfBaliUI/   C# WinForms client
 docs/supabase/      schema.sql + setup guide for the cloud sync
 docs/plans/         implementation plans + evidence screenshots
 API_CONTRACT.md     every endpoint and response format

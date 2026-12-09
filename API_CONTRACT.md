@@ -135,8 +135,7 @@ stay local. Setup and conflict rules: `docs/supabase/setup.md`.
 
 `ApiServer` also serves a browser frontend from `frontend/web/` at
 `http://localhost:8080/` via `StaticServer.java` (root context; `/api/` wins
-for endpoints). The web client is the app's only frontend (the C# desktop
-GUI was removed on 2026-12-08). Run
+for endpoints). The web client is the app's only frontend. Run
 `java -cp backend/out Main` from the repo root and open
 `http://localhost:8080/`. Path traversal is blocked (`..` is canonicalised
 inside `frontend/web/`), unknown files return a 404 text page.

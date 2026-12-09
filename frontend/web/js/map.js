@@ -5,7 +5,7 @@
 // dirty, bin or cleaned, never counts points and never invents a location.
 // It splits Java's pipe lines and draws what they say. `0|0` means "location
 // unknown", so the pin falls back to a named area and is labelled approximate,
-// exactly like the C# client.
+// for every client.
 //
 // Subak redesign: two layers. The page opens on the pixel island (the nine
 // regencies, each with a count of its spots); choosing a regency opens the
@@ -22,7 +22,7 @@ KOB.mapView = (function () {
   var BALI_ZOOM = 11;
 
   // Java writes 0|0 when it has no coordinates. These are the area centres
-  // the C# client uses, so a pin from an old report still lands somewhere
+  // the backend uses, so a pin from an old report still lands somewhere
   // sensible instead of in the Gulf of Guinea.
   var AREAS = {
     KUTA: [-8.7180, 115.1686],
@@ -137,7 +137,7 @@ KOB.mapView = (function () {
   }
 
   // The area whose centre is closest to a tapped point — the suggested name
-  // for the report form, the same idea as the C# BaliAreas.NearestAreaName.
+  // for the report form (nearest known area to the pin).
   // Suggestion only: the person can type any area they want.
   function nearestAreaName(point) {
     if (!point) { return ""; }

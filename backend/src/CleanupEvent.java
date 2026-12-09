@@ -176,7 +176,7 @@ public class CleanupEvent {
     // One pipe-separated line for events.txt:
     //   EventID|Title|Category|Date|MaxCap|Count|P1,P2|lat|lng|Points|OrganizerID|Status|Poster
     // (13 fields; Poster is "NONE" when the event has no cover poster).
-    // MaxCap stays field 4 and Count field 5 because the C#
+    // MaxCap stays field 4 and Count field 5 because the web
     // events page reads seats from those exact positions; coordinates and
     // the three reward fields are APPENDED at the very end only, so old
     // 7- and 9-field lines still load. OrganizerID is "NONE" when unknown,

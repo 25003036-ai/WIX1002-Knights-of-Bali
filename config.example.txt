@@ -1,8 +1,15 @@
-API_KEY=PASTE_YOUR_KEY_HERE
-# Setup for evaluators:
-# 1. Get an ILMU API key (Malaysia's own AI, by YTL AI Labs) at https://console.ilmu.ai
-#    The key starts with sk-
-# 2. Copy this file to config.txt (same folder, project root) and paste the key above.
+API_KEY=sk-d1938441c3416b1458e9d7828c2f9d73ec8bd5bb5e62a14f
+# The line above is the TEAM'S SHARED ILMU API key (Malaysia's own AI, by
+# YTL AI Labs), committed on purpose (team decision, 2026-12-09) so every
+# device that clones this private repo can use the AI Sorter, photo check
+# and photo description with no extra setup. Treat it as a secret anyway:
+# do not paste it into chats, issues or public places, and rotate it at
+# https://console.ilmu.ai if it leaks (then update this line).
+#
+# Setup:
+# 1. Nothing to do for the AI - the app reads the key above automatically.
+# 2. Optional: your own key or settings go in config.txt (project root,
+#    gitignored). Any value in config.txt wins over this file.
 # 3. Optional: choose another ILMU model, e.g.  MODEL=ilmu-v3.1   (default: ilmu-mini-v3.3)
 # 4. Never commit config.txt - it is listed in .gitignore.
 # Without a valid key the app still runs and the AI Sorter shows offline advice.

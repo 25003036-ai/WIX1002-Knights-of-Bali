@@ -32,7 +32,7 @@ Only edit files belonging to the active teammate's scope unless explicitly instr
 ## 5. Boundaries
 - **Always:** Check Git branch first; run verification commands and report pass/fail output; keep `API_CONTRACT.md` synced with `ApiServer.java` and `frontend/web/js/api.js`.
 - **Ask First:** Adding external libraries/JARs/NuGet packages, changing `.txt` schemas, renaming HTTP endpoints, or editing another teammate's owned files.
-- **Never:** Touch `main` directly; read, print, hardcode, or commit `config.txt` or API keys; use Java Collections in `backend/`; run destructive commands (`git push --force`, `git reset --hard`, `rm -rf`).
+- **Never:** Touch `main` directly; read, print, hardcode, or commit `config.txt` or any new API key (the team's shared ILMU key in `config.example.txt` is the one deliberate exception, decided 2026-12-09 - never print or copy it elsewhere); use Java Collections in `backend/`; run destructive commands (`git push --force`, `git reset --hard`, `rm -rf`).
 
 ## 6. PR Handoff Format
 - **Branch:** `<branch-name>`

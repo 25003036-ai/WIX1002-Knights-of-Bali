@@ -27,7 +27,7 @@ Applies to all files under `backend/` and `data/`.
   - `EventFullException`: `event.isFull()` on join.
   - `DuplicateJoinException`: `event.hasParticipant(userId)` on join.
   - `InvalidTrashInputException`: `weightKg <= 0.0 || weightKg > 500.0`. Base points = `(int)(weightKg * 10)`.
-  - `AIServiceException`: `config.txt` missing/blank or HTTP/network failure. Must never crash the app; catch and return an offline Bali waste-sorting fallback message.
+  - `AIServiceException`: no usable key in `config.txt` or `config.example.txt`, or HTTP/network failure. Must never crash the app; catch and return an offline Bali waste-sorting fallback message.
 
 ## 3. Persistent `.txt` File Schemas (`data/`, Pipe-Delimited `|`)
 Save immediately after any state mutation and auto-load on startup:
@@ -42,7 +42,7 @@ Save immediately after any state mutation and auto-load on startup:
 
 ## 4. AI Security Rules (`AIHelper.java`)
 - Route every AI call exclusively through `public String ask(String prompt) throws AIServiceException`.
-- Read `API_KEY` from local `config.txt` (gitignored). Maintain `config.example.txt` with `API_KEY=PASTE_YOUR_KEY_HERE`.
+- Read `API_KEY` from local `config.txt` (gitignored) first; if it is missing or still the placeholder, `AIHelper` falls back to the team's shared key committed in `config.example.txt` (team decision 2026-12-09, so every clone has a working AI). Never print the key, hardcode it in Java, or copy it anywhere else.
 
 ## 5. Mandatory Verification Commands (Windows PowerShell)
 Run ALL checks after any backend edit and report actual output:

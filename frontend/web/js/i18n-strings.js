@@ -1843,5 +1843,60 @@ KOB.I18N_STRINGS = {
     ms: "Kedudukan {rank}: {name}, {n} mata",
     zh: "第 {rank} 名：{name}，{n} 分",
     ta: "தரம் {rank}: {name}, {n} புள்ளிகள்"
+  },
+  "Username or user ID": {
+    ms: "Nama pengguna atau ID pengguna",
+    zh: "用户名或用户 ID",
+    ta: "பயனர் பெயர் அல்லது பயனர் ஐடி"
+  },
+  "Use your username or the ID you got when you registered.": {
+    ms: "Gunakan nama pengguna anda atau ID yang anda terima semasa mendaftar.",
+    zh: "请使用你的用户名，或注册时获得的 ID。",
+    ta: "உங்கள் பயனர் பெயரையோ, பதிவு செய்தபோது கிடைத்த ஐடியையோ பயன்படுத்துங்கள்."
+  },
+  "e.g. Wayan Putra or U001": {
+    ms: "cth. Wayan Putra atau U001",
+    zh: "例如 Wayan Putra 或 U001",
+    ta: "எ.கா. Wayan Putra அல்லது U001"
+  },
+  "Please type your username or user ID, e.g. U001.": {
+    ms: "Sila taip nama pengguna atau ID pengguna anda, cth. U001.",
+    zh: "请输入你的用户名或用户 ID，例如 U001。",
+    ta: "உங்கள் பயனர் பெயர் அல்லது பயனர் ஐடியை உள்ளிடுங்கள், எ.கா. U001."
+  },
+  "Hazardous": {
+    ms: "Berbahaya",
+    zh: "有害垃圾",
+    ta: "அபாயகரமானது"
+  },
+  "Bin colours": {
+    ms: "Warna tong",
+    zh: "垃圾桶颜色",
+    ta: "தொட்டி நிறங்கள்"
+  },
+  "Seats": {
+    ms: "Tempat",
+    zh: "名额",
+    ta: "இடங்கள்"
+  },
+  "Reward": {
+    ms: "Ganjaran",
+    zh: "奖励",
+    ta: "வெகுமதி"
+  },
+  "This event is no longer listed.": {
+    ms: "Acara ini tidak lagi disenaraikan.",
+    zh: "此活动已不再列出。",
+    ta: "இந்த நிகழ்வு இனி பட்டியலில் இல்லை."
+  },
+  "Open for details": {
+    ms: "Buka untuk butiran",
+    zh: "打开查看详情",
+    ta: "விவரங்களுக்குத் திறக்கவும்"
+  },
+  "{left} of {cap} seats left": {
+    ms: "{left} daripada {cap} tempat lagi",
+    zh: "剩余 {left} / {cap} 个名额",
+    ta: "{cap} இடங்களில் {left} மீதம்"
   }
 };

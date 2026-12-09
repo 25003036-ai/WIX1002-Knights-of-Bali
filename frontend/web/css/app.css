@@ -718,3 +718,16 @@ input[type="date"].input { color-scheme: light; }
   text-align: center;
 }
 .offline-note svg { width: 16px; height: 16px; flex: none; fill: currentColor; }
+
+/* ---------- page backgrounds (2026-12-09) ----------
+   Events, profile and leaderboard stand on pale rice-water green with
+   faint ripple rings spreading from the corners, like a Subak pond. */
+.page-events,
+.page-profile,
+.page-leaderboard {
+  background:
+    repeating-radial-gradient(circle at -4% 104%, transparent 0 62px, rgba(30, 122, 76, 0.09) 62px 63.5px),
+    repeating-radial-gradient(circle at 108% 0%, transparent 0 78px, rgba(30, 122, 76, 0.06) 78px 79.5px),
+    radial-gradient(90% 70% at 0% 100%, rgba(170, 216, 190, 0.55) 0%, transparent 70%),
+    linear-gradient(170deg, #F5FBF7 0%, #E8F5ED 55%, #DCF0E3 100%);
+}

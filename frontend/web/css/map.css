@@ -681,3 +681,80 @@
   .map-top { transition: left 0.28s var(--ease); }
   .map-banner { transition: left 0.28s var(--ease), transform 0.2s var(--ease), box-shadow 0.2s var(--ease); }
 }
+
+/* ---------- bin waste colours (2026-12-09) ----------
+   Each bin pin carries one dot per waste stream it takes (blue paper,
+   orange plastic, brown organic...); chips repeat them in the preview card
+   and the sheet, and a key shows while the map is in Bins mode. */
+.spot-pin .bin-dots {
+  position: absolute;
+  left: 50%;
+  top: 36px;
+  display: flex;
+  gap: 2px;
+  padding: 2px 3px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  box-shadow: 0 1px 4px rgba(21, 41, 29, 0.28);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.spot-pin .bin-dots b { width: 7px; height: 7px; border-radius: 50%; }
+
+.waste-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 4px; }
+.waste-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--waste) 14%, #FFFFFF);
+  color: var(--parchment);
+  font: 600 12px/1.5 var(--body);
+}
+.waste-chip::before {
+  content: "";
+  width: 9px; height: 9px;
+  border-radius: 50%;
+  background: var(--waste);
+}
+.sheet-note .waste-chips { margin-bottom: 6px; }
+.peek-photo.is-bins { background: linear-gradient(180deg, #F4FAF6, #E1F1E7); }
+.peek-photo.is-bins svg { width: 86%; height: 86%; }
+
+.bin-legend {
+  position: absolute;
+  z-index: 900;
+  right: var(--s4);
+  top: 76px;
+  padding: var(--s2) var(--s3);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+}
+.bin-legend-title { margin: 0 0 4px; font-weight: 700; color: var(--parchment); }
+.bin-legend ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+.bin-legend li { display: flex; align-items: center; gap: 6px; color: var(--mist); }
+.bin-legend li::before {
+  content: "";
+  width: 10px; height: 10px;
+  border-radius: 3px;
+  background: var(--waste);
+}
+@media (max-width: 599px) {
+  .bin-legend { top: auto; bottom: 92px; right: var(--s3); }
+  .bin-legend ul { grid-template-columns: repeat(2, auto); column-gap: 10px; }
+}
+
+/* ---------- island background (2026-12-09) ----------
+   Mint shallows at the top deepening to reef green, a soft white glow
+   behind the island and slow ripple rings across the water. */
+.island {
+  background:
+    radial-gradient(ellipse 48% 46% at 52% 46%, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.35) 45%, transparent 72%),
+    repeating-radial-gradient(circle at 24% 118%, transparent 0 54px, rgba(255, 255, 255, 0.20) 54px 56px),
+    repeating-radial-gradient(circle at 96% 108%, transparent 0 62px, rgba(255, 255, 255, 0.12) 62px 64px),
+    linear-gradient(180deg, #EEF8F2 0%, #CBE9D7 30%, #8CCAA6 66%, #4E9E74 100%);
+}

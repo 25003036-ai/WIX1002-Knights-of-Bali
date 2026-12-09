@@ -51,6 +51,9 @@ public class OfflineSyncTest {
 
         @Override
         public void delete(String table, String rowId) throws SupabaseUnavailableException {
+            if ("photos".equals(table)) {           // like the real REST API
+                throw new SupabaseUnavailableException("Supabase HTTP 404: no table 'public.photos'");
+            }
             deleted.add(table + ":" + rowId);
         }
 
@@ -103,6 +106,7 @@ public class OfflineSyncTest {
         testLastWriteWinsOnUsers();
         testPullSkipsRowWithBadTimestamp();
         testMissingPhotoDoesNotBlockFlush();
+        testPhotoOnlyEntryFlushes();
         testLocalWritesSendUpdatedAt();
         testSubakFieldsSyncSafely();
         testStreakAndPosterSync();
@@ -358,6 +362,36 @@ public class OfflineSyncTest {
         check("flush succeeds once the photo exists (1)", pushed == 1);
         check("journal empty after photo upload", sync.pendingCount() == 0);
         new java.io.File(photos, "GONE.jpg").delete();
+    }
+
+    // A stored report/poster/avatar photo journals a photo-only entry
+    // ("photos", name, "", name). Flushing it must upload the file and then
+    // drop the entry - never send a row delete to a "photos" table that does
+    // not exist, which used to pin the entry and every change behind it.
+    static void testPhotoOnlyEntryFlushes() throws Exception {
+        System.out.println("=== offline test: photo-only entry flushes ===");
+        freshData();
+        FileManager fm = new FileManager();
+        BaliEcoManager m = new BaliEcoManager(fm);
+        StubClient stub = new StubClient();
+        stub.reachableFlag = true;
+        SyncManager sync = new SyncManager(stub, "data/pending_sync.txt", m, fm);
+        java.io.File photos = new java.io.File("data/photos");
+        photos.mkdirs();
+        java.io.FileOutputStream out = new java.io.FileOutputStream(
+                new java.io.File(photos, "POSTER.jpg"));
+        out.write(new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x00});
+        out.close();
+        sync.recordChange("photos", "POSTER.jpg", "", "POSTER.jpg");
+        sync.recordChange("events", "E001",
+                SupabaseClient.jsonObject("event_id", SupabaseClient.jsonString("E001")), "");
+        int pushed = sync.flushJournal();
+        check("photo entry and the row behind it both flush (2)", pushed == 2);
+        check("photo-only entry uploads the file",
+                stub.uploadedPhotos.contains("POSTER.jpg"));
+        check("photo-only entry sends no row delete", stub.deleted.isEmpty());
+        check("nothing left queued behind the photo", sync.pendingCount() == 0);
+        new java.io.File(photos, "POSTER.jpg").delete();
     }
 
     // Every local write stamps the row, so the cloud copy carries a fresh

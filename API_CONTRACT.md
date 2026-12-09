@@ -118,6 +118,21 @@ endpoints; every existing field keeps its position.
   `photo`). Offline, it answers those from the cache with the extra response
   header `X-KOB-Offline: 1`; every state-changing call still needs Java.
 
+## Sign in by username, seats left, demo map (2026-12-09)
+
+- **`/api/login`** accepts the **username** (display name, any letter
+  case) as well as the user ID in `userId=`. Names are not unique: a name
+  signs in only when exactly one account with that name accepts the
+  password. If two or more do, the reply is
+  `ERROR|InvalidInput|Several accounts use this name - please sign in with your user ID`.
+  Legacy accounts without a password still need their ID for the one-time
+  password setup. The failure text is now `Invalid username, user ID or password`.
+- **`/api/events`** lines gain a trailing field 14, `SeatsLeft`, computed by
+  Java. `events.txt` itself is unchanged (13 fields).
+- **Spot capacity** raised from 100 to 300 (`BaliEcoManager.MAX_SPOTS`) for
+  the 100-bin demo map. Machines still running the old build load only the
+  first 100 spots, so pull the latest code before syncing.
+
 ## Cloud sync with Supabase (2026-12-08)
 
 Every machine keeps writing `data/*.txt` as before; `SyncManager` mirrors
@@ -161,7 +176,7 @@ none of these values; it re-renders whatever Java returns.
 
 | Endpoint & Query Params | Java Method | Success Response | Error / Fallback Example |
 | :--- | :--- | :--- | :--- |
-| `GET /api/login?userId=U001&password=...` | `manager.authenticate()` + `manager.createSession()` | `OK\|ROLE\|UserID\|Name\|Points\|Level\|Badge\|Token\|TierNumber\|TierName\|AvatarPhoto\|StreakDays\|Multiplier\|LitToday` | `ERROR\|NotFound\|User not found` / `ERROR\|InvalidInput\|Invalid user ID or password` |
+| `GET /api/login?userId=U001&password=...` | `manager.resolveLoginId()` + `manager.authenticate()` + `manager.createSession()`; `userId=` takes the user ID **or** the username (display name), any letter case | `OK\|ROLE\|UserID\|Name\|Points\|Level\|Badge\|Token\|TierNumber\|TierName\|AvatarPhoto\|StreakDays\|Multiplier\|LitToday` | `ERROR\|NotFound\|User not found` / `ERROR\|InvalidInput\|Invalid username, user ID or password` / `ERROR\|InvalidInput\|Several accounts use this name - please sign in with your user ID` |
 | `GET /api/me?token=...` | `manager.findUserById()` + `manager.getStreakText()` | Same line as login, e.g. `OK\|LOCAL\|U009\|Ayu\|25\|1\|Bali Scout\|<token>\|1\|Canang\|\|1\|1\|YES` | `ERROR\|UnauthorizedAccessException\|Session expired or not logged in - please login again` |
 | `GET /api/register?name=...&role=LOCAL&password=...` | `manager.registerUser()` (password >= 6 chars) | `OK\|U005\|Registered successfully` | `ERROR\|InvalidInput\|Invalid role` / `ERROR\|InvalidInput\|Password must be at least 6 characters` |
 | `POST /api/logout?token=...` | `manager.invalidateSession()` | `OK\|Logged out` | (none — unknown tokens also reply `OK`) |
@@ -174,7 +189,7 @@ none of these values; it re-renders whatever Java returns.
 | `GET /api/cleanSpot?token=...&spotId=...&photo=...` (`userId=` localhost only) | `manager.verifyDirtySpot()` | `OK\|Spot marked CLEANED` | `ERROR\|MissingEvidenceException\|Valid .jpg/.png photo path required` / `ERROR\|UnauthorizedAccessException\|...` |
 | `POST /api/photo?token=...` (body = raw jpg/png, max 5 MB; `userId=` localhost only) | `manager.storeSpotPhoto()` | `OK\|S002_1732000123.jpg` (stored file name) | `ERROR\|InvalidInput\|Unsupported photo format (jpg or png only)` / `ERROR\|InvalidInput\|Photo too large` / `ERROR\|UnauthorizedAccessException\|Session expired or not logged in - please login again` |
 | `GET /api/photo?name=S002_1732000123.jpg` | `manager.readSpotPhoto()` | raw image bytes with `Content-Type: image/jpeg` or `image/png` | `ERROR\|NotFound\|No such photo` |
-| `GET /api/events` | `manager.getEventsText()` | Lines: `EventID\|Title\|Category\|Date\|MaxCap\|Count\|P1,P2\|lat\|lng\|Points\|OrganizerID\|Status\|Poster` (13; `Poster` is `NONE` or a photo name) | `EMPTY` |
+| `GET /api/events` | `manager.getEventsReplyText()` | Lines: `EventID\|Title\|Category\|Date\|MaxCap\|Count\|P1,P2\|lat\|lng\|Points\|OrganizerID\|Status\|Poster\|SeatsLeft` (14; `Poster` is `NONE` or a photo name; `SeatsLeft` = MaxCap - Count, never below 0) | `EMPTY` |
 | `GET /api/createEvent?token=...&title=...&category=...&date=...&maxCap=20[&lat&lng][&points=40][&poster=U002_1732000123.jpg]` (`userId=` localhost only) | `manager.createEvent()` | `OK\|E004\|Event created` | `ERROR\|UnauthorizedAccessException\|Only Organizers can create events` / `ERROR\|InvalidInput\|Event points must be a whole number from 0 to 200` / `ERROR\|InvalidInput\|Title, category and date are required, and the poster must be your own upload` |
 | `GET /api/setEventPoster?token=...&eventId=...&photo=U002_1732000123.jpg` (`userId=` localhost only) | `manager.setEventPoster()` | `OK\|Poster updated` / `OK\|Poster removed` (blank `photo=`) | `ERROR\|UnauthorizedAccessException\|Only this event's organizer can change its poster` / `ERROR\|InvalidInput\|That photo is not one of your uploads` / `ERROR\|NotFound\|Event not found` |
 | `GET /api/setEventPoints?token=...&eventId=...&points=60` (`userId=` localhost only) | `manager.setEventPoints()` | `OK\|Event points set to 60` | `ERROR\|UnauthorizedAccessException\|Only this event's organizer can change its points` / `ERROR\|EventClosedException\|This event is already completed` / `ERROR\|InvalidInput\|Event points must be a whole number from 0 to 200` / `ERROR\|NotFound\|User or event not found` |

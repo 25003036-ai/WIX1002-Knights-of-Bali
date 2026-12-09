@@ -370,9 +370,10 @@ KOB.bindAuth = function () {
     e.preventDefault();
     KOB.hideError("signin-error");
 
-    var userId = document.getElementById("signin-id").value.trim().toUpperCase();
+    // Username or user ID, sent as typed: Java decides which it is.
+    var userId = document.getElementById("signin-id").value.trim();
     if (userId.length === 0) {
-      KOB.showError("signin-error", "Please type your User ID, e.g. U001.");
+      KOB.showError("signin-error", "Please type your username or user ID, e.g. U001.");
       document.getElementById("signin-id").focus();
       return;
     }

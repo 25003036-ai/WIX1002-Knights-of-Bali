@@ -316,3 +316,35 @@ DEMO TIPS
 - Block location in the browser to show the tap-the-map fallback.
 - Without an API key the AI shows FALLBACK| advice - that is the intended
   offline safety path, not a bug.
+
+-----------------------------------------------------------------------
+PHOTO CREDITS (demo event posters)
+-----------------------------------------------------------------------
+All ten demo event posters are real photos from Wikimedia Commons, used
+under their licences (CC BY / CC BY-SA require this credit; CC BY-SA
+also asks that any edited version is shared under the same licence).
+They live in data/photos (gitignored) and the shared Supabase bucket.
+
+Poster Sync                "Beach Cleanup Started (45359511365).jpg"
+                           Dennis Sylvester Hurd, CC0
+Beach Clean-Up             "Kuta Beach, Bali, 20220825 1336 0840.jpg"
+                           Jakub Halun, CC BY-SA 4.0
+Temple Fundraiser          "Pura batuan gianyar.jpg"
+                           Chainwit., CC BY-SA 4.0
+Posoajs                    "River in Denpasar 2.jpg"
+                           Christophe95, CC BY-SA 4.0
+Kuta Beach Plastic Sweep   "Bali garbage emergency.jpg"
+                           Agung Parameswara, CC BY-SA 4.0
+Tukad Badung River Rescue  "Bali river waste.jpg"
+                           DayakSibiriak, CC BY-SA 4.0
+Mangrove Planting Day      "P20221116AS-2029 (52651189889).jpg"
+                           The White House, public domain
+Ubud Upcycled Craft Market "Ubud market (16435596274).jpg"
+                           Jorge Lascar, CC BY 2.0
+Sanur Sunrise Run          "Morning in Sanur Beach, Bali.jpg"
+                           Danangtrihartanto, CC BY-SA 4.0
+Amed Reef & Shore Clean-up "The Art Of The Coral Garden (219415741).jpeg"
+                           Tilo Kausel, CC BY 3.0
+
+Each file page: https://commons.wikimedia.org/wiki/File:<file name>
+Licences: https://creativecommons.org/licenses/

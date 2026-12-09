@@ -13,7 +13,7 @@ import exceptions.UnverifiedEvidenceException;
 // canVerifyCleanup, markAsCleaned, getSpotType, toFileString).
 public class BaliEcoManager {
     private static final int MAX_USERS = 100;
-    private static final int MAX_SPOTS = 100;
+    private static final int MAX_SPOTS = 300;  // room for the 100-bin demo map
     private static final int MAX_EVENTS = 50;
     private static final int MAX_LOGS = 200;
     // Organizer-set event reward range (Subak redesign).
@@ -849,6 +849,41 @@ public class BaliEcoManager {
         return user;
     }
 
+    // Sign-in accepts either the user ID ("U001", any letter case) or the
+    // display name ("Wayan Putra", any letter case). Returns the user ID
+    // to authenticate, "" when nothing matches, or LOGIN_AMBIGUOUS when
+    // two or more accounts share that name AND that password (the user
+    // must then sign in with the ID). A name only matches accounts that
+    // already have a password; a legacy account's one-time password
+    // setup still needs the ID.
+    public static final String LOGIN_AMBIGUOUS = "AMBIGUOUS";
+
+    public String resolveLoginId(String login, String password) {
+        if (login == null || password == null) {
+            return "";
+        }
+        String text = login.trim();
+        if (text.isEmpty()) {
+            return "";
+        }
+        User byId = findUserById(text.toUpperCase());
+        if (byId != null) {
+            return byId.getUserId();
+        }
+        String found = "";
+        for (int i = 0; i < userCount; i++) {
+            User u = users[i];
+            if (u.getName().trim().equalsIgnoreCase(text) && u.hasPassword()
+                    && PasswordUtil.verify(password, u.getPasswordSalt(), u.getPasswordHash())) {
+                if (!found.isEmpty()) {
+                    return LOGIN_AMBIGUOUS;
+                }
+                found = u.getUserId();
+            }
+        }
+        return found;
+    }
+
     // ---------- session store (plain arrays + int counter) ----------
     // Parallel arrays, exactly like CleanupEvent's participant list: no
     // Collections. Tokens are 32-hex-char random strings from
@@ -1165,6 +1200,24 @@ public class BaliEcoManager {
                 result += "\n";
             }
             result += events[i].toFileString();
+        }
+        return result;
+    }
+
+    // The /api/events reply: each events.txt line plus a trailing
+    // SeatsLeft field, so the web client shows free seats without doing
+    // the capacity arithmetic itself (frontend rule: zero business logic).
+    public String getEventsReplyText() {
+        String result = "";
+        for (int i = 0; i < eventCount; i++) {
+            if (i > 0) {
+                result += "\n";
+            }
+            int seatsLeft = events[i].getMaxCapacity() - events[i].getParticipantCount();
+            if (seatsLeft < 0) {
+                seatsLeft = 0;
+            }
+            result += events[i].toFileString() + "|" + seatsLeft;
         }
         return result;
     }

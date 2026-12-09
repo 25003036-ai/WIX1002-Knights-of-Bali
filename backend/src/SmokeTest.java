@@ -290,6 +290,25 @@ public class SmokeTest {
         check("authenticate null password -> null",
                 mAuth.authenticate(authUser.getUserId(), null) == null);
 
+        // sign in with the username (display name) or the user ID
+        check("login by user ID, any case",
+                mAuth.resolveLoginId(authUser.getUserId().toLowerCase(), "correctpw")
+                        .equals(authUser.getUserId()));
+        check("login by username, any case",
+                mAuth.resolveLoginId("  auth TESTER ", "correctpw").equals(authUser.getUserId()));
+        check("login by username with wrong password -> none",
+                mAuth.resolveLoginId("Auth Tester", "wrongpw1").isEmpty());
+        check("login by unknown username -> none",
+                mAuth.resolveLoginId("Nobody Here", "correctpw").isEmpty());
+        User twin = mAuth.registerUser("Auth Tester", "TOURIST", "otherpw9");
+        check("same name, different passwords -> each password finds its own account",
+                mAuth.resolveLoginId("Auth Tester", "otherpw9").equals(twin.getUserId())
+                && mAuth.resolveLoginId("Auth Tester", "correctpw").equals(authUser.getUserId()));
+        mAuth.registerUser("Auth Tester", "LOCAL", "correctpw");
+        check("same name AND same password -> ambiguous, ID required",
+                mAuth.resolveLoginId("Auth Tester", "correctpw")
+                        .equals(BaliEcoManager.LOGIN_AMBIGUOUS));
+
         // password survives a restart (salt+hash persisted, never plain text)
         FileManager fm4 = new FileManager();
         BaliEcoManager m4 = new BaliEcoManager(fm4);

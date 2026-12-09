@@ -560,6 +560,32 @@ public class SmokeTest {
         // by writing a local override; restore the real state below.
         restoreExampleConfig();
 
+        // 10b. ILMU key lookup: the private config.txt wins, otherwise the
+        //      team's shared key in config.example.txt is used (temp files
+        //      here, so the real config files are never touched).
+        System.out.println("=== RUN 5b: ILMU key fallback ===");
+        String privCfg = "data/test_private_cfg.txt";
+        String sharedCfg = "data/test_shared_cfg.txt";
+        writeFile(sharedCfg, "API_KEY=sk-shared\n");
+        deleteFile(privCfg);
+        check("no private config -> shared key",
+                "sk-shared".equals(AIHelper.resolveValue(privCfg, sharedCfg, "API_KEY")));
+        writeFile(privCfg, "# only comments\nSUPABASE_URL=\n");
+        check("private config without API_KEY -> shared key",
+                "sk-shared".equals(AIHelper.resolveValue(privCfg, sharedCfg, "API_KEY")));
+        writeFile(privCfg, "API_KEY=PASTE_YOUR_KEY_HERE\n");
+        check("placeholder in private config -> shared key",
+                "sk-shared".equals(AIHelper.resolveValue(privCfg, sharedCfg, "API_KEY")));
+        writeFile(privCfg, "API_KEY=sk-mine\n");
+        check("own key in private config wins",
+                "sk-mine".equals(AIHelper.resolveValue(privCfg, sharedCfg, "API_KEY")));
+        writeFile(sharedCfg, "API_KEY=PASTE_YOUR_KEY_HERE\n");
+        deleteFile(privCfg);
+        check("no usable key anywhere -> null (AI goes offline, no crash)",
+                AIHelper.resolveValue(privCfg, sharedCfg, "API_KEY") == null);
+        deleteFile(privCfg);
+        deleteFile(sharedCfg);
+
         // 11. sync journal: pipe escaping round-trip, FIFO consumption, and
         //     concurrent appends from 4 threads keep every line intact.
         System.out.println("=== RUN 6: sync journal ===");

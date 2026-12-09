@@ -14,7 +14,8 @@ import exceptions.AIServiceException;
 // Written by Member 3 (AI, HTTP Bridge, CLI).
 // The ONLY class that talks to the AI: ILMU, Malaysia's own large language
 // model by YTL AI Labs (OpenAI-style chat completions API).
-//   1. Reads API_KEY (and optional MODEL) from config.txt  -> never hardcoded
+//   1. Reads API_KEY (and optional MODEL) from config.txt, else the team's
+//      shared key in config.example.txt  -> never hardcoded in Java
 //   2. Builds the JSON request with plain String concatenation
 //   3. Sends an HTTP POST with java.net.HttpURLConnection
 //   4. Extracts the answer text with indexOf() / substring()  -> no JSON library
@@ -25,6 +26,10 @@ import exceptions.AIServiceException;
 public class AIHelper {
 
     private static final String CONFIG_FILE = "config.txt";
+    // Committed defaults: the team's shared ILMU key lives here so every
+    // clone of the repo gets a working AI without a private config.txt.
+    private static final String SHARED_CONFIG_FILE = "config.example.txt";
+    private static final String KEY_PLACEHOLDER = "PASTE_YOUR_KEY_HERE";
     private static final String API_URL = "https://api.ilmu.ai/v1/chat/completions";
     private static final String DEFAULT_MODEL = "ilmu-mini-v3.3";
     // ilmu-mini-v3.3 accepts image input per ILMU's model comparison page, so
@@ -66,8 +71,9 @@ public class AIHelper {
 
         // Step 1: read the key + model from config.txt
         String apiKey = readConfigValue("API_KEY");
-        if (apiKey == null || apiKey.isEmpty() || apiKey.equals("PASTE_YOUR_KEY_HERE")) {
-            throw new AIServiceException("No API_KEY in " + CONFIG_FILE);
+        if (!usable(apiKey)) {
+            throw new AIServiceException("No API_KEY in " + CONFIG_FILE
+                    + " or " + SHARED_CONFIG_FILE);
         }
         String model = readConfigValue("MODEL");
         if (model == null || model.isEmpty()) {
@@ -170,8 +176,9 @@ public class AIHelper {
     private String askVision(byte[] imageBytes, String fileName, String prompt,
             int maxTokens) throws AIServiceException {
         String apiKey = readConfigValue("API_KEY");
-        if (apiKey == null || apiKey.isEmpty() || apiKey.equals("PASTE_YOUR_KEY_HERE")) {
-            throw new AIServiceException("No API_KEY in " + CONFIG_FILE);
+        if (!usable(apiKey)) {
+            throw new AIServiceException("No API_KEY in " + CONFIG_FILE
+                    + " or " + SHARED_CONFIG_FILE);
         }
         // Vision needs a multimodal model; VISION_MODEL lets a team override it
         // without touching the text-sorter MODEL setting.
@@ -261,12 +268,35 @@ public class AIHelper {
 
     // ---------------- config.txt ----------------
 
-    // Reads a line like  KEY=value  from config.txt.
-    // Returns null if the file or the key does not exist.
+    // Reads a line like  KEY=value. A value set in the private config.txt
+    // wins; when config.txt is missing, lacks the key, or still holds the
+    // placeholder, the committed config.example.txt supplies it (the team's
+    // shared ILMU key). Returns null if neither file has a usable value.
     private String readConfigValue(String key) throws AIServiceException {
-        File file = new File(CONFIG_FILE);
+        return resolveValue(CONFIG_FILE, SHARED_CONFIG_FILE, key);
+    }
+
+    // Package-private so SmokeTest can check the fallback with temp files.
+    static String resolveValue(String privateFile, String sharedFile, String key)
+            throws AIServiceException {
+        String own = readValueFrom(privateFile, key);
+        if (usable(own)) {
+            return own;
+        }
+        String shared = readValueFrom(sharedFile, key);
+        return usable(shared) ? shared : own;
+    }
+
+    private static boolean usable(String value) {
+        return value != null && !value.isEmpty() && !value.equals(KEY_PLACEHOLDER);
+    }
+
+    // KEY=value lookup in one file; null if the file or the key is missing.
+    private static String readValueFrom(String fileName, String key)
+            throws AIServiceException {
+        File file = new File(fileName);
         if (!file.exists()) {
-            throw new AIServiceException(CONFIG_FILE + " not found (copy config.example.txt)");
+            return null;
         }
         BufferedReader reader = null;
         try {
@@ -281,7 +311,7 @@ public class AIHelper {
             }
             return null;
         } catch (Exception e) {
-            throw new AIServiceException("Cannot read " + CONFIG_FILE, e);
+            throw new AIServiceException("Cannot read " + fileName, e);
         } finally {
             if (reader != null) {
                 try { reader.close(); } catch (Exception ignored) { }

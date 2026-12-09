@@ -120,12 +120,15 @@ Run every command from the project root.
    Shortcuts: "Run Knights of Bali.bat" (Windows) and "Run Subak.command"
    (macOS) do steps 1-3 for you.
 
-4. AI (optional but recommended): copy config.example.txt to config.txt in
-   the project root and paste an ILMU API key (API_KEY=sk-...). Set
-   VISION_MODEL only if you want a different multimodal model. config.txt is
-   gitignored and must never be committed. Without it the app still works:
-   the photo check is skipped, the description is typed by hand, and the
-   sorter shows the offline Bali advice.
+4. AI: works out of the box. The team's shared ILMU API key is committed in
+   config.example.txt, and the app falls back to it when there is no
+   config.txt (or no API_KEY in it). To use your own key, put
+   API_KEY=sk-... in config.txt in the project root - it wins over the
+   shared one. Set VISION_MODEL only if you want a different multimodal
+   model. config.txt is gitignored and must never be committed. Without any
+   working key the app still works: the photo check is skipped, the
+   description is typed by hand, and the sorter shows the offline Bali
+   advice.
 
 5. Shared data between users (on by default): every computer running the
    app syncs with the team's Supabase project (public URL + key in

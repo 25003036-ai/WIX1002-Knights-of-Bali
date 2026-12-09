@@ -15,10 +15,18 @@ import java.io.PrintWriter;
 // restored on read (unescapePipe), so split("\\|", -1) always yields
 // exactly 4 fields. An empty jsonRow means "delete this row".
 //
-// Crash-safe by design: nothing is cached in memory - size()/next()
+// Crash-safe by design: nothing is cached in memory - size()/peek()
 // re-read the file, and consumption works by rewriting the file without
 // the first pending line (append-only writes, rewrite-on-consume).
+//
+// WIX1002 constraint: NO Collections Framework. Lines are held in a
+// plain String[] + count grown by doubling, exactly like the models use
+// fixed arrays + counters.
 public class SyncJournal {
+    // A journal can grow for hours offline; the doubling array starts
+    // small and expands as needed (growth is amortised O(1)).
+    private static final int START_CAPACITY = 16;
+
     private final File file;
 
     public SyncJournal(String path) {
@@ -37,6 +45,24 @@ public class SyncJournal {
             this.rowId = rowId;
             this.jsonRow = jsonRow;
             this.photoFile = photoFile;
+        }
+    }
+
+    // Plain array + count (no List): the in-memory snapshot of the file.
+    private static final class Lines {
+        String[] items = new String[START_CAPACITY];
+        int count = 0;
+
+        void add(String line) {
+            if (count == items.length) {
+                String[] bigger = new String[items.length * 2];
+                for (int i = 0; i < count; i++) {
+                    bigger[i] = items[i];
+                }
+                items = bigger;
+            }
+            items[count] = line;
+            count++;
         }
     }
 

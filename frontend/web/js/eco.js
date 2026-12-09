@@ -223,7 +223,8 @@ KOB.ecoView = (function () {
         var people = String(f[6] || "").toUpperCase().split(",");
         if (people.indexOf(me) === -1) { return; }
         mine.push({
-          title: f[1], category: f[2], date: f[3],
+          id: f[0], title: f[1], category: f[2], date: f[3],
+          poster: f.length >= 13 && f[12] !== "NONE" ? f[12] : "",
           lat: parseFloat(f[7]) || 0, lng: parseFloat(f[8]) || 0,
           points: f.length >= 12 ? parseInt(f[9], 10) || 0 : 0,
           done: f.length >= 12 && f[11] === "COMPLETED"
@@ -238,11 +239,19 @@ KOB.ecoView = (function () {
     el.recent.textContent = "";
     el.recentEmpty.hidden = list.length > 0;
     list.slice(0, 4).forEach(function (event) {
-      var row = document.createElement("article");
+      // The whole row is a button that opens the event's details dialog.
+      var row = document.createElement("button");
+      row.type = "button";
       row.className = "recent-item";
+      row.setAttribute("aria-haspopup", "dialog");
+      row.addEventListener("click", function () {
+        KOB.eventsView.show(event.id, row).then(function (found) {
+          if (!found) { showError(el.error, KOB.t("This event is no longer listed.")); }
+        });
+      });
       var art = document.createElement("div");
       art.className = "recent-art";
-      art.innerHTML = KOB.pixel.scene(event.category);
+      recentArt(art, event);
       row.appendChild(art);
       var body = document.createElement("div");
       body.className = "recent-body";
@@ -265,6 +274,24 @@ KOB.ecoView = (function () {
       row.appendChild(body);
       el.recent.appendChild(row);
     });
+  }
+
+  // The event's own poster, as on its ticket; the kind's pixel scene only
+  // when there is no poster or the photo cannot load.
+  function recentArt(box, event) {
+    if (!event.poster) {
+      box.innerHTML = KOB.pixel.scene(event.category);
+      return;
+    }
+    var img = document.createElement("img");
+    img.src = KOB.api.photoUrl(event.poster);
+    img.alt = "";
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.addEventListener("error", function () {
+      box.innerHTML = KOB.pixel.scene(event.category);
+    });
+    box.appendChild(img);
   }
 
   // ---------- leaderboard ----------

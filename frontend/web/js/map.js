@@ -50,11 +50,41 @@ KOB.mapView = (function () {
     "NUSA PENIDA": [-8.7300, 115.5400],
     LEMBONGAN: [-8.6800, 115.4500],
     CANDIDASA: [-8.5100, 115.5700],
-    KINTAMANI: [-8.2400, 115.3700],
+    KINTAMANI: [-8.2335, 115.3335],
     SINGARAJA: [-8.1100, 115.0900],
     GIANYAR: [-8.5400, 115.3300],
     KLUNGKUNG: [-8.5400, 115.4000],
-    GILIMANUK: [-8.1600, 114.4400]
+    GILIMANUK: [-8.1600, 114.4400],
+    // Wider coverage so every regency has named places (demo bins sit here).
+    PEMUTERAN: [-8.1420, 114.6600], GEROKGAK: [-8.1770, 114.7700], SERIRIT: [-8.1950, 114.9300],
+    BANJAR: [-8.1880, 114.9660], SUKASADA: [-8.1530, 115.0980], GITGIT: [-8.1930, 115.1360],
+    SAWAN: [-8.1400, 115.1700], KUBUTAMBAHAN: [-8.0780, 115.1740], TEJAKULA: [-8.1350, 115.3360],
+    CANDIKUSUMA: [-8.2150, 114.4800], MELAYA: [-8.2450, 114.5070], BLIMBINGSARI: [-8.2380, 114.5280],
+    "TEGAL BADENG": [-8.3500, 114.5670], NEGARA: [-8.3580, 114.6200], JEMBRANA: [-8.3380, 114.6450],
+    MENDOYO: [-8.3800, 114.6900], "YEH EMBANG": [-8.3920, 114.7450], MEDEWI: [-8.4050, 114.8070],
+    PEKUTATAN: [-8.4100, 114.8420],
+    KEDIRI: [-8.5670, 115.1240], BERABAN: [-8.6050, 115.0930], KERAMBITAN: [-8.5360, 115.0870],
+    MARGA: [-8.5000, 115.1680], BATURITI: [-8.3380, 115.1720], PENEBEL: [-8.4300, 115.1320],
+    SELEMADEG: [-8.4780, 115.0400], PUPUAN: [-8.3460, 114.9900], KUKUH: [-8.5220, 115.1500],
+    PECATU: [-8.8100, 115.1200], MENGWI: [-8.5450, 115.1700], ABIANSEMAL: [-8.5200, 115.2150],
+    PETANG: [-8.3900, 115.2100],
+    RENON: [-8.6750, 115.2330], SESETAN: [-8.7050, 115.2180], PEDUNGAN: [-8.7080, 115.2070],
+    UBUNG: [-8.6320, 115.2070], PEGUYANGAN: [-8.6150, 115.2150], KESIMAN: [-8.6480, 115.2450],
+    PANJER: [-8.6820, 115.2240], "MONANG-MANING": [-8.6650, 115.1950], PENATIH: [-8.6300, 115.2400],
+    SUKAWATI: [-8.5960, 115.2820], TEGALLALANG: [-8.4330, 115.2790], TAMPAKSIRING: [-8.4160, 115.3120],
+    PAYANGAN: [-8.4230, 115.2370], BLAHBATUH: [-8.5560, 115.3000], MAS: [-8.5400, 115.2720],
+    CELUK: [-8.6110, 115.2630], KERAMAS: [-8.5750, 115.3320], PEJENG: [-8.5090, 115.2930],
+    BANGLI: [-8.4540, 115.3550], SUSUT: [-8.4200, 115.3430], TEMBUKU: [-8.4280, 115.3900],
+    PENGLIPURAN: [-8.4224, 115.3593], TAMANBALI: [-8.4700, 115.3800], DEMULIH: [-8.4400, 115.3350],
+    PENGOTAN: [-8.3800, 115.3700], PENELOKAN: [-8.2780, 115.3640], SUKAWANA: [-8.2050, 115.3400],
+    BELANTIH: [-8.2200, 115.2900],
+    SEMARAPURA: [-8.5350, 115.4050], DAWAN: [-8.5300, 115.4480], BANJARANGKAN: [-8.5450, 115.3700],
+    GELGEL: [-8.5550, 115.4050], KUSAMBA: [-8.5460, 115.4520], AKAH: [-8.5200, 115.4200],
+    SAKTI: [-8.7220, 115.4900], BATUKANDIK: [-8.7750, 115.5050], KLUMPU: [-8.7380, 115.5550],
+    TANGLAD: [-8.7850, 115.5650],
+    AMLAPURA: [-8.4490, 115.6080], "TIRTA GANGGA": [-8.4120, 115.5870], TULAMBEN: [-8.2820, 115.5850],
+    BESAKIH: [-8.3740, 115.4520], MANGGIS: [-8.4880, 115.5200], BEBANDEM: [-8.4200, 115.5600],
+    KUBU: [-8.2500, 115.5600]
   };
 
   // Regency of each named area (for grouping pins on the pixel island).
@@ -69,8 +99,91 @@ KOB.mapView = (function () {
     AMED: "Karangasem", "PADANG BAI": "Karangasem", SIDEMEN: "Karangasem", CANDIDASA: "Karangasem",
     "NUSA PENIDA": "Klungkung", LEMBONGAN: "Klungkung", KLUNGKUNG: "Klungkung",
     KINTAMANI: "Bangli",
-    GILIMANUK: "Jembrana"
+    GILIMANUK: "Jembrana",
+    PEMUTERAN: "Buleleng", GEROKGAK: "Buleleng", SERIRIT: "Buleleng", BANJAR: "Buleleng",
+    SUKASADA: "Buleleng", GITGIT: "Buleleng", SAWAN: "Buleleng", KUBUTAMBAHAN: "Buleleng",
+    TEJAKULA: "Buleleng",
+    CANDIKUSUMA: "Jembrana", MELAYA: "Jembrana", BLIMBINGSARI: "Jembrana", "TEGAL BADENG": "Jembrana",
+    NEGARA: "Jembrana", JEMBRANA: "Jembrana", MENDOYO: "Jembrana", "YEH EMBANG": "Jembrana",
+    MEDEWI: "Jembrana", PEKUTATAN: "Jembrana",
+    KEDIRI: "Tabanan", BERABAN: "Tabanan", KERAMBITAN: "Tabanan", MARGA: "Tabanan",
+    BATURITI: "Tabanan", PENEBEL: "Tabanan", SELEMADEG: "Tabanan", PUPUAN: "Tabanan", KUKUH: "Tabanan",
+    PECATU: "Badung", MENGWI: "Badung", ABIANSEMAL: "Badung", PETANG: "Badung",
+    RENON: "Denpasar", SESETAN: "Denpasar", PEDUNGAN: "Denpasar", UBUNG: "Denpasar",
+    PEGUYANGAN: "Denpasar", KESIMAN: "Denpasar", PANJER: "Denpasar", "MONANG-MANING": "Denpasar",
+    PENATIH: "Denpasar",
+    SUKAWATI: "Gianyar", TEGALLALANG: "Gianyar", TAMPAKSIRING: "Gianyar", PAYANGAN: "Gianyar",
+    BLAHBATUH: "Gianyar", MAS: "Gianyar", CELUK: "Gianyar", KERAMAS: "Gianyar", PEJENG: "Gianyar",
+    BANGLI: "Bangli", SUSUT: "Bangli", TEMBUKU: "Bangli", PENGLIPURAN: "Bangli", TAMANBALI: "Bangli",
+    DEMULIH: "Bangli", PENGOTAN: "Bangli", PENELOKAN: "Bangli", SUKAWANA: "Bangli", BELANTIH: "Bangli",
+    SEMARAPURA: "Klungkung", DAWAN: "Klungkung", BANJARANGKAN: "Klungkung", GELGEL: "Klungkung",
+    KUSAMBA: "Klungkung", AKAH: "Klungkung", SAKTI: "Klungkung", BATUKANDIK: "Klungkung",
+    KLUMPU: "Klungkung", TANGLAD: "Klungkung",
+    AMLAPURA: "Karangasem", "TIRTA GANGGA": "Karangasem", TULAMBEN: "Karangasem", BESAKIH: "Karangasem",
+    MANGGIS: "Karangasem", BEBANDEM: "Karangasem", KUBU: "Karangasem"
   };
+
+  // Waste streams and their bin colours (international colour code: blue
+  // paper, orange plastic, brown organic...). Display only: Java stores the
+  // categories as text ("Plastic,Paper"); this just paints them.
+  var WASTE = [
+    { key: "Plastic", colour: "#EF8A1F" },
+    { key: "Paper", colour: "#2F6FD6" },
+    { key: "Organic", colour: "#8A5A2E" },
+    { key: "Glass", colour: "#2E9E5B" },
+    { key: "Metal", colour: "#8E99A4" },
+    { key: "Hazardous", colour: "#D6453D" },
+    { key: "General", colour: "#3A4046" }
+  ];
+
+  // "Plastic, paper;ORGANIC" -> [{key:"Plastic"...}, {key:"Paper"...}, ...]
+  // Unknown words fall into General so every bin still shows a colour.
+  function wasteTypes(text) {
+    var out = [];
+    String(text || "").split(/[,;\/]+/).forEach(function (word) {
+      var w = word.trim().toLowerCase();
+      if (!w) { return; }
+      var match = null;
+      for (var i = 0; i < WASTE.length; i++) {
+        if (WASTE[i].key.toLowerCase() === w) { match = WASTE[i]; }
+      }
+      if (!match) { match = WASTE[WASTE.length - 1]; }
+      if (out.indexOf(match) === -1) { out.push(match); }
+    });
+    if (out.length === 0) { out.push(WASTE[WASTE.length - 1]); }
+    out.sort(function (a, b) { return WASTE.indexOf(a) - WASTE.indexOf(b); });
+    return out;
+  }
+
+  // Coloured chips, one per waste stream, for the preview card and sheet.
+  function wasteChips(types) {
+    var row = document.createElement("span");
+    row.className = "waste-chips";
+    types.forEach(function (t) {
+      var chip = document.createElement("span");
+      chip.className = "waste-chip";
+      chip.style.setProperty("--waste", t.colour);
+      chip.textContent = KOB.t(t.key);
+      row.appendChild(chip);
+    });
+    return row;
+  }
+
+  // A row of little bins in their colours: the preview "photo" of a bin spot.
+  function binsArt(types) {
+    var w = 56 * types.length + 16;
+    var svg = '<svg viewBox="0 0 ' + w + ' 96" preserveAspectRatio="xMidYMid meet" aria-hidden="true">';
+    types.forEach(function (t, i) {
+      var x = 8 + i * 56;
+      svg += '<g transform="translate(' + x + ' 14)">' +
+        '<rect x="4" y="0" width="40" height="8" rx="2" fill="' + t.colour + '"/>' +
+        '<rect x="16" y="-6" width="16" height="6" rx="2" fill="' + t.colour + '" opacity=".8"/>' +
+        '<path d="M7 11h34l-3 57H10z" fill="' + t.colour + '"/>' +
+        '<path d="M16 20v38M24 20v38M32 20v38" stroke="#fff" stroke-opacity=".35" stroke-width="2"/>' +
+        '</g>';
+    });
+    return svg + '</svg>';
+  }
 
   // The nine regencies: marker position on the 650 x 388 pixel map (the
   // centre of each regency's highlight image) and the real-map view the
@@ -162,6 +275,16 @@ KOB.mapView = (function () {
     return isFinite(n) ? n : 0;
   }
 
+  // "Kuta, Badung": nearest named place and its regency, for event cards.
+  function placeOf(lat, lng) {
+    if (!lat && !lng) { return ""; }
+    var key = nearestAreaName({ lat: lat, lng: lng });
+    if (!key) { return ""; }
+    var name = key.toLowerCase().replace(/(^|[\s-])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); });
+    var regency = AREA_REGENCY[key] || "";
+    return regency && regency.toLowerCase() !== key.toLowerCase() ? name + ", " + regency : name;
+  }
+
   // Regency for a point (nearest named area) or, without coordinates, for
   // a name that contains a known area. Display grouping only.
   function regencyOf(lat, lng, name) {
@@ -234,7 +357,9 @@ KOB.mapView = (function () {
         id: f[1],
         area: f[2] || "Unnamed spot",
         desc: f[3] || "",
-        extra: isBin ? KOB.t("{type} bins", { type: KOB.t(f[4] || "") }) : KOB.t(status.toLowerCase()),
+        extra: isBin ? KOB.t("{type} bins", { type: wasteTypes(f[4]).map(function (t) { return KOB.t(t.key); }).join(", ") })
+          : KOB.t(status.toLowerCase()),
+        waste: isBin ? wasteTypes(f[4]) : [],
         photo: isDirty ? (f[6] || "") : "",
         lat: lat,
         lng: lng,
@@ -309,10 +434,16 @@ KOB.mapView = (function () {
   // Events usually meet at a reported spot, so an event pin sits up and to
   // the right of its point like a flag; the spot pin under it stays
   // reachable for hover, tap and the preview card.
-  function pinIcon(kind) {
+  function pinIcon(kind, waste) {
+    var dots = "";
+    if (kind === "bin" && waste && waste.length) {
+      dots = '<i class="bin-dots">' + waste.map(function (t) {
+        return '<b style="background:' + t.colour + '"></b>';
+      }).join("") + "</i>";
+    }
     return L.divIcon({
       className: "spot-pin spot-pin--" + kind,
-      html: "<span></span>",
+      html: "<span></span>" + dots,
       iconSize: [34, 34],
       iconAnchor: kind === "event" ? [-4, 38] : [17, 17]
     });
@@ -328,7 +459,7 @@ KOB.mapView = (function () {
 
   function drawPin(entry) {
     var marker = L.marker([entry.lat, entry.lng], {
-      icon: pinIcon(entry.kind),
+      icon: pinIcon(entry.kind, entry.waste),
       keyboard: true,
       title: "",
       alt: pinLabel(entry),
@@ -470,7 +601,10 @@ KOB.mapView = (function () {
 
     var note = entry.desc;
     el.sheetNote.textContent = note;
-    el.sheetNote.hidden = note === "";
+    el.sheetNote.hidden = note === "" && entry.kind !== "bin";
+    if (entry.kind === "bin") {
+      el.sheetNote.insertBefore(wasteChips(entry.waste), el.sheetNote.firstChild);
+    }
 
     // Photos live behind /api/photo?name=…; a missing file must not break
     // the sheet, so the <img> hides itself and one line says why.
@@ -831,6 +965,7 @@ KOB.mapView = (function () {
     el.layerBin.setAttribute("aria-checked", bin ? "true" : "false");
     el.drawerMode.textContent = KOB.t(bin ? "Bins" : "Trash reports");
     el.drawerMode.classList.toggle("is-bin", bin);
+    if (el.binLegend) { el.binLegend.hidden = !bin; }
     browseAt = -1;
     if (map) { render(); } else { renderIsland(); }
     updateStatus();
@@ -866,6 +1001,10 @@ KOB.mapView = (function () {
       : entry.kind === "bin" ? entry.extra + (entry.desc ? " · " + entry.desc : "")
       : entry.desc;
     el.peekDesc.textContent = desc || "No description";
+    if (entry.kind === "bin") {
+      el.peekDesc.textContent = entry.desc || "";
+      el.peekDesc.insertBefore(wasteChips(entry.waste), el.peekDesc.firstChild);
+    }
 
     var meta = [];
     if (entry.reporter) { meta.push(KOB.t("Reported by {who}", { who: entry.reporter })); }
@@ -884,6 +1023,9 @@ KOB.mapView = (function () {
     if (entry.kind === "event") {
       el.peekPhoto.innerHTML = KOB.pixel.scene(entry.desc);
       el.peekPhoto.classList.add("is-art");
+    } else if (entry.kind === "bin") {
+      el.peekPhoto.innerHTML = binsArt(entry.waste);
+      el.peekPhoto.classList.add("is-art", "is-bins");
     } else if (!name || photoCache[name] === "missing") {
       el.peekPhoto.classList.add("is-empty");
       el.peekPhoto.textContent = "No photo";
@@ -1161,8 +1303,21 @@ KOB.mapView = (function () {
       peekChip: document.getElementById("peek-chip"),
       peekDesc: document.getElementById("peek-desc"),
       peekMeta: document.getElementById("peek-meta"),
-      peekMore: document.getElementById("peek-more")
+      peekMore: document.getElementById("peek-more"),
+      binLegend: document.getElementById("bin-legend")
     };
+
+    // Bin colour key, shown while the map is in Bins mode.
+    if (el.binLegend) {
+      var key = document.createElement("ul");
+      WASTE.forEach(function (t) {
+        var li = document.createElement("li");
+        li.style.setProperty("--waste", t.colour);
+        li.textContent = KOB.t(t.key);
+        key.appendChild(li);
+      });
+      el.binLegend.appendChild(key);
+    }
 
     el.back.addEventListener("click", function () { showLayer("island"); });
     el.arrow.addEventListener("click", function () { setPanel(!panelOpen()); });
@@ -1233,6 +1388,7 @@ KOB.mapView = (function () {
     // next: they need the tapped coordinates.
     getMap: function () { return map; },
     regencyOf: regencyOf,
+    placeOf: placeOf,
     showLayer: showLayer
   };
 })();

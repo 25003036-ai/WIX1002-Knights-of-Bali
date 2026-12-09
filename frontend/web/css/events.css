@@ -442,3 +442,88 @@
   border-radius: var(--radius-sm);
   background: var(--panel-2);
 }
+
+/* ---------- details on hover / first tap (2026-12-09) ----------
+   A frosted panel slides up over the poster: date, place, seats left
+   (Java's number) and the reward. Mouse: hover or keyboard focus.
+   Touch: the first tap (.is-peek); the second tap opens the dialog. */
+.ticket-info {
+  position: absolute;
+  z-index: 2;
+  inset: auto 0 0;
+  display: grid;
+  gap: 6px;
+  padding: var(--s4) var(--s4) calc(var(--s4) + 2px);
+  background: linear-gradient(180deg, rgba(10, 38, 24, 0.55) 0%, rgba(10, 38, 24, 0.92) 38%);
+  -webkit-backdrop-filter: blur(6px);
+          backdrop-filter: blur(6px);
+  color: #FFFFFF;
+  text-align: left;
+  transform: translateY(102%);
+  transition: transform 0.32s var(--ease);
+  pointer-events: none;
+}
+.ticket:hover .ticket-info,
+.ticket-face:focus-visible .ticket-info,
+.ticket.is-peek .ticket-info { transform: none; }
+.ticket:hover .ticket-foot,
+.ticket-face:focus-visible .ticket-foot,
+.ticket.is-peek .ticket-foot { opacity: 0; }
+.ticket-foot { transition: opacity 0.2s var(--ease); }
+
+.ticket-info-kind {
+  justify-self: start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  font: 700 11px/1.5 var(--body);
+}
+.ticket-info-title {
+  font: 700 clamp(17px, 1.8vw, 20px)/1.1 var(--display);
+  overflow-wrap: anywhere;
+}
+.ticket-info-row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: var(--s2);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.ticket-info-term { color: rgba(255, 255, 255, 0.68); }
+.ticket-info-value { font-weight: 600; }
+.ticket-info-seats {
+  display: block;
+  height: 5px;
+  margin-top: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+.ticket-info-seats span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #F2C14E;
+}
+.ticket-info-hint { font-size: 11px; color: rgba(255, 255, 255, 0.6); }
+
+/* Two narrow tickets per row on phones: fit the panel inside the ticket by
+   stacking each label over its value and dropping the extras. */
+@media (max-width: 560px) {
+  .ticket-info {
+    inset: 0;
+    align-content: end;
+    gap: 3px;
+    padding: var(--s3) var(--s3) calc(var(--s3) + 2px);
+    overflow: hidden;
+  }
+  .ticket-info-kind,
+  .ticket-info-hint { display: none; }
+  .ticket-info-title { font-size: 15px; margin-bottom: 2px; padding-right: 36px; }
+  .ticket-info-row { grid-template-columns: 1fr; gap: 0; font-size: 12px; line-height: 1.3; }
+  .ticket-info-term { font-size: 10.5px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticket-info { transition: none; }
+}

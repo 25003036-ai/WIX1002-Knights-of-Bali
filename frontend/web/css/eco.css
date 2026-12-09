@@ -165,9 +165,19 @@
   background: var(--night);
   transition: background-color 0.15s;
 }
+.recent-item {
+  width: 100%;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
 .recent-item:hover { background: var(--soft); }
 .recent-art { aspect-ratio: 2 / 1; overflow: hidden; border-radius: 6px; }
-.recent-art svg { display: block; width: 100%; height: 100%; }
+.recent-art svg,
+.recent-art img { display: block; width: 100%; height: 100%; }
+.recent-art img { object-fit: cover; }
 .recent-body { display: grid; align-content: start; gap: 2px; }
 .recent-body h3 { font: 700 16px/1.25 var(--body); }
 .recent-body p { color: var(--mist); font-size: 14px; }

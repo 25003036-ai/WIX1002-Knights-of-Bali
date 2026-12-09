@@ -6,7 +6,7 @@ Applies to all files under `backend/` and `data/`.
 1. **NO Java Collections Framework:**
    - NEVER import or use `ArrayList`, `LinkedList`, `HashMap`, `HashSet`, `TreeMap`, `TreeSet`, `Vector`, `List`, `Map`, `Set`, or `Collections`.
    - Use fixed-size plain arrays + `int` counters everywhere:
-     - `BaliEcoManager`: `User[100]`, `BaliSpot[100]`, `CleanupEvent[50]`, `TrashLog[200]`
+     - `BaliEcoManager`: `User[100]`, `BaliSpot[300]`, `CleanupEvent[50]`, `TrashLog[200]`
      - `CleanupEvent`: `String[] participantIds` + `int participantCount`
    - Use `for` loops for searching, Bubble Sort on a copied array for leaderboard ranking, and left-shifting for deletion.
 2. **NO External Libraries (Zero JARs):**

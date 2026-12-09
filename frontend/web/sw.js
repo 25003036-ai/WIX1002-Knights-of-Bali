@@ -13,7 +13,7 @@
 
 "use strict";
 
-var VERSION = "subak-v1";
+var VERSION = "subak-v3";
 var SHELL = "shell-" + VERSION;
 var DATA = "data-" + VERSION;
 var TILES = "tiles-" + VERSION;

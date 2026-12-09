@@ -48,19 +48,19 @@
   </div>
 </section>
 
-<!-- Sign in with the User ID Java issued. -->
+<!-- Sign in with the username or the User ID Java issued. -->
 <section class="screen auth" id="screen-signin" hidden>
   <div class="auth-card">
     <div class="page-head">
       <a class="back" href="#welcome">&#8249; Welcome</a>
       <h2 class="scroll-title">Sign in</h2>
-      <p>Use the ID you got when you registered.</p>
+      <p>Use your username or the ID you got when you registered.</p>
     </div>
     <form class="auth-form" id="form-signin" novalidate>
       <label class="field">
-        <span class="field-label">User ID</span>
-        <input class="input" id="signin-id" type="text" placeholder="e.g. U001"
-               maxlength="8" autocomplete="username" spellcheck="false" autocapitalize="characters">
+        <span class="field-label">Username or user ID</span>
+        <input class="input" id="signin-id" type="text" placeholder="e.g. Wayan Putra or U001"
+               maxlength="40" autocomplete="username" spellcheck="false" autocapitalize="off">
       </label>
       <label class="field">
         <span class="field-label">Password</span>
@@ -294,6 +294,10 @@
       <div class="map-top">
         <p class="map-status" id="map-status" role="status" aria-live="polite">Loading spots&hellip;</p>
         <p class="map-pending" id="map-pending" hidden></p>
+      </div>
+
+      <div class="bin-legend" id="bin-legend" hidden>
+        <p class="bin-legend-title">Bin colours</p>
       </div>
 
       <div class="map-banner" id="map-banner" hidden>
@@ -580,20 +584,6 @@
         <button class="btn primary" id="create-send" type="button">Add event</button>
       </section>
 
-      <!-- One event in full: opened by clicking its ticket. -->
-      <dialog class="event-dialog" id="event-dialog" aria-labelledby="dialog-title">
-        <div class="dialog-art" id="dialog-art"></div>
-        <div class="dialog-body">
-          <button class="dialog-close" id="dialog-close" type="button" aria-label="Close the event details"></button>
-          <p class="dialog-kicker" id="dialog-kicker"></p>
-          <h3 class="dialog-title" id="dialog-title" translate="no"></h3>
-          <dl class="dialog-facts" id="dialog-facts"></dl>
-          <div class="seat-meter" id="dialog-seats"></div>
-          <div class="dialog-actions" id="dialog-actions"></div>
-          <div class="dialog-org" id="dialog-org"></div>
-          <p class="event-problem" id="dialog-message" role="status" hidden></p>
-        </div>
-      </dialog>
     </section>
 
     <!-- ================= PROFILE ================= -->
@@ -698,6 +688,21 @@
       </div>
     </section>
 
+    <!-- One event in full: opened by clicking its ticket (Events page) or a
+         Recent events row (Profile page), so it sits outside both pages. -->
+    <dialog class="event-dialog" id="event-dialog" aria-labelledby="dialog-title">
+      <div class="dialog-art" id="dialog-art"></div>
+      <div class="dialog-body">
+        <button class="dialog-close" id="dialog-close" type="button" aria-label="Close the event details"></button>
+        <p class="dialog-kicker" id="dialog-kicker"></p>
+        <h3 class="dialog-title" id="dialog-title" translate="no"></h3>
+        <dl class="dialog-facts" id="dialog-facts"></dl>
+        <div class="seat-meter" id="dialog-seats"></div>
+        <div class="dialog-actions" id="dialog-actions"></div>
+        <div class="dialog-org" id="dialog-org"></div>
+        <p class="event-problem" id="dialog-message" role="status" hidden></p>
+      </div>
+    </dialog>
   </main>
 </div>
 

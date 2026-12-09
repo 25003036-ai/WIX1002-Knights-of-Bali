@@ -16,6 +16,8 @@ import java.time.format.DateTimeParseException;
 //           updated_at; CLEANED spot status is sticky).
 public class SyncManager {
     private static final String JOURNAL_PATH = "data/pending_sync.txt";
+    // Journal table name for a photo-only entry (bucket upload, no row).
+    static final String PHOTO_ONLY_TABLE = "photos";
     private static final long DEFAULT_PERIOD_MS = 5000;
     // One machine's identity for last-write-wins tie-breaking rows.
     private static final String MACHINE_ID = resolveMachineId();
@@ -263,7 +265,11 @@ public class SyncManager {
                 }
                 client.uploadPhoto(photoFile, bytes);
             }
-            if (jsonRow == null || jsonRow.isEmpty()) {
+            if (PHOTO_ONLY_TABLE.equals(table)) {
+                // storeSpotPhoto's entry: the bucket upload above is the whole
+                // job. There is no "photos" table, so a delete would always
+                // fail (HTTP 404) and pin the entry - and the queue behind it.
+            } else if (jsonRow == null || jsonRow.isEmpty()) {
                 client.delete(table, rowId);        // journal delete marker
             } else {
                 client.upsert(table, jsonRow);

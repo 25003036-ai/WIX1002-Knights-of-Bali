@@ -58,7 +58,9 @@ KOB.eventsView = (function () {
   // ---------- loading ----------
 
   // /api/events lines:
-  //   EventID|Title|Category|Date|MaxCap|Count|P1,P2|lat|lng|Points|OrganizerID|Status|Poster
+  //   EventID|Title|Category|Date|MaxCap|Count|P1,P2|lat|lng|Points|OrganizerID|Status|Poster|SeatsLeft
+  // (SeatsLeft is Java's number; an older server without it falls back to
+  // the plain difference so the page still works.)
   function readEvents(text) {
     var out = [];
     KOB.lines(text).forEach(function (line) {
@@ -75,7 +77,7 @@ KOB.eventsView = (function () {
         date: f[3] || "",
         cap: cap,
         count: count,
-        seatsLeft: cap - count,
+        seatsLeft: f.length >= 14 && f[13] !== "" ? parseInt(f[13], 10) || 0 : cap - count,
         lat: number(f[7]),
         lng: number(f[8]),
         points: wide ? parseInt(f[9], 10) || 0 : 0,
@@ -204,11 +206,89 @@ KOB.eventsView = (function () {
     name.setAttribute("translate", "no");
     foot.appendChild(name);
     open.appendChild(foot);
-    open.addEventListener("click", function () { openDetails(event.id); });
+    open.appendChild(infoPanel(event));
+    open.addEventListener("click", function () {
+      // Touch: the first tap shows the details panel (like hovering with
+      // a mouse); a second tap on the same ticket opens the full dialog.
+      if (lastTouch && Date.now() - lastTouch < 800 && !card.classList.contains("is-peek")) {
+        peekTicket(card);
+        return;
+      }
+      openDetails(event.id);
+    });
 
     card.appendChild(open);
     card.appendChild(heartButton(event));
     return card;
+  }
+
+  // ---------- hover / first-tap details on a ticket ----------
+
+  var lastTouch = 0;
+  document.addEventListener("pointerdown", function (e) {
+    if (e.pointerType === "touch" || e.pointerType === "pen") { lastTouch = Date.now(); }
+  }, true);
+  document.addEventListener("pointerdown", function (e) {
+    if (!e.target.closest || !e.target.closest(".ticket")) { peekTicket(null); }
+  });
+
+  function peekTicket(card) {
+    var open = document.querySelectorAll(".ticket.is-peek");
+    for (var i = 0; i < open.length; i++) {
+      if (open[i] !== card) { open[i].classList.remove("is-peek"); }
+    }
+    if (card) { card.classList.add("is-peek"); }
+  }
+
+  function infoRow(term, value) {
+    var row = document.createElement("span");
+    row.className = "ticket-info-row";
+    var t = document.createElement("span");
+    t.className = "ticket-info-term";
+    t.textContent = KOB.t(term);
+    var v = document.createElement("span");
+    v.className = "ticket-info-value";
+    v.textContent = value;
+    row.appendChild(t);
+    row.appendChild(v);
+    return row;
+  }
+
+  // Everything a volunteer wants before deciding: when, where, how many
+  // seats are left (Java's number) and what it pays.
+  function infoPanel(event) {
+    var box = document.createElement("span");
+    box.className = "ticket-info";
+    box.setAttribute("aria-hidden", "true");
+    var kind = document.createElement("span");
+    kind.className = "ticket-info-kind";
+    kind.textContent = KOB.t(categoryName(event.category));
+    box.appendChild(kind);
+    var title = document.createElement("span");
+    title.className = "ticket-info-title";
+    title.textContent = event.title;
+    title.setAttribute("translate", "no");
+    box.appendChild(title);
+    box.appendChild(infoRow("Date", KOB.eventDate(event.date, true)));
+    var place = KOB.mapView.placeOf(event.lat, event.lng) ||
+      KOB.mapView.regencyOf(event.lat, event.lng, event.title);
+    box.appendChild(infoRow("Location", place || KOB.t("Meeting point not set")));
+    var seats = event.completed ? KOB.t("Event completed")
+      : event.seatsLeft <= 0 ? KOB.t("Full")
+      : KOB.t("{left} of {cap} seats left", { left: event.seatsLeft, cap: event.cap });
+    box.appendChild(infoRow("Seats", seats));
+    box.appendChild(infoRow("Reward", KOB.t("{n} pts", { n: event.points })));
+    var bar = document.createElement("span");
+    bar.className = "ticket-info-seats";
+    var fill = document.createElement("span");
+    fill.style.width = (event.cap > 0 ? Math.min(100, event.count / event.cap * 100) : 0) + "%";
+    bar.appendChild(fill);
+    box.appendChild(bar);
+    var hint = document.createElement("span");
+    hint.className = "ticket-info-hint";
+    hint.textContent = KOB.t("Open for details");
+    box.appendChild(hint);
+    return box;
   }
 
   function categoryName(category) {
@@ -299,6 +379,19 @@ KOB.eventsView = (function () {
     fillDialog(event);
     if (typeof el.dialog.showModal === "function") { el.dialog.showModal(); }
     else { el.dialog.setAttribute("open", ""); }
+  }
+
+  // Opens one event's details from another page (the Profile page's
+  // Recent events). Reads the list fresh so seats and joined state are
+  // current, and gives focus back to the row that opened it.
+  var returnFocus = null;
+  function showEvent(id, opener) {
+    return load().then(function () {
+      if (!findEvent(id)) { return false; }
+      openDetails(id);
+      returnFocus = opener || null;
+      return true;
+    });
   }
 
   function closeDetails() {
@@ -895,8 +988,9 @@ KOB.eventsView = (function () {
       if (e.target === el.dialog) { closeDetails(); }
     });
     el.dialog.addEventListener("close", function () {
-      var card = document.querySelector("#event-" + openId + " .ticket-face");
+      var card = returnFocus || document.querySelector("#event-" + openId + " .ticket-face");
       openId = "";
+      returnFocus = null;
       if (card) { card.focus({ preventScroll: true }); }
     });
     document.querySelectorAll(".filter-chip").forEach(function (chip) {
@@ -913,6 +1007,7 @@ KOB.eventsView = (function () {
   KOB.pages.events = { onShow: start };
 
   return {
-    reload: load
+    reload: load,
+    show: showEvent
   };
 })();

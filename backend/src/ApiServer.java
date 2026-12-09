@@ -204,7 +204,7 @@ public class ApiServer {
         if (path.equals("/api/addBin"))       return addBin(query);
         if (path.equals("/api/reportDirty"))  return reportDirty(query);
         if (path.equals("/api/cleanSpot"))    return cleanSpot(query);
-        if (path.equals("/api/events"))       return listOrEmpty(manager.getEventsText());
+        if (path.equals("/api/events"))       return listOrEmpty(manager.getEventsReplyText());
         if (path.equals("/api/createEvent"))  return createEvent(query);
         if (path.equals("/api/joinEvent"))    return joinEvent(query);
         if (path.equals("/api/logTrash"))     return logTrash(query);
@@ -280,17 +280,24 @@ public class ApiServer {
     // token. The reply gains one trailing field: the token.
     // A legacy account (no stored password yet) silently stores the offered
     // password on this first successful login - self-service migration.
+    // userId= carries what the person typed: their user ID (U001) or
+    // their username (display name). BaliEcoManager.resolveLoginId decides.
     private String login(String query) {
-        String userId = id(query, "userId");
-        if (userId.isEmpty()) {
+        String login = param(query, "userId").trim();
+        if (login.isEmpty()) {
             return error("NotFound", "User not found");
         }
         String password = param(query, "password");
-        User user = manager.authenticate(userId, password);
+        String userId = manager.resolveLoginId(login, password);
+        if (userId.equals(BaliEcoManager.LOGIN_AMBIGUOUS)) {
+            return error("InvalidInput",
+                    "Several accounts use this name - please sign in with your user ID");
+        }
+        User user = userId.isEmpty() ? null : manager.authenticate(userId, password);
         if (user == null) {
-            // Unknown ID and wrong password answer identically so an
-            // attacker cannot probe which IDs exist.
-            return error("InvalidInput", "Invalid user ID or password");
+            // Unknown ID/name and wrong password answer identically so an
+            // attacker cannot probe which accounts exist.
+            return error("InvalidInput", "Invalid username, user ID or password");
         }
         String token = manager.createSession(user.getUserId());
         if (token == null) {
